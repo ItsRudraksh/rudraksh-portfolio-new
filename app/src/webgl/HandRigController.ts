@@ -109,7 +109,8 @@ const FINGER_NAMES: FingerName[] = ['thumb', 'index', 'middle', 'ring', 'pinky']
 
 /**
  * Controls all 17 bones of `loader_hand_monolith.glb` with named poses,
- * smooth interpolation, breathing micro-motion, and scroll-velocity finger lag.
+ * smooth interpolation, breathing micro-motion, scroll-velocity finger lag,
+ * and damped Stage 1 cursor glass-tracking + double-tap finger impulses.
  */
 export class HandRigController {
   public readonly root = new THREE.Group();
@@ -127,6 +128,13 @@ export class HandRigController {
   private readonly scratchSize = new THREE.Vector3();
   private readonly scratchCenter = new THREE.Vector3();
   private readonly meshMaterials: THREE.Material[] = [];
+  private readonly skinnedMeshes: THREE.SkinnedMesh[] = [];
+
+  // Pre-allocated cursor tracking & double-tap state
+  private smoothCursorX = 0;
+  private smoothCursorY = 0;
+  private cursorTapPulse = 0;
+  private cursorTrackWeight = 0;
 
   constructor(
     sourceModel: THREE.Group,
@@ -140,6 +148,9 @@ export class HandRigController {
         mesh.material = material;
         mesh.frustumCulled = false;
         this.meshMaterials.push(material);
+        if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+          this.skinnedMeshes.push(mesh as THREE.SkinnedMesh);
+        }
       }
       if ((child as THREE.Bone).isBone) {
         const bone = child as THREE.Bone;
@@ -190,8 +201,44 @@ export class HandRigController {
   }
 
   /**
+   * Smoothly tracks pointer NDC position behind the Stage 1 frost pane with
+   * exponential damping (`exp(-7.5 * dt)`) and optional index/middle double-tap press.
+   */
+  public setCursorPress(
+    pointerNdcX: number,
+    pointerNdcY: number,
+    dt: number,
+    tapPulse = 0,
+    weight = 1.0
+  ): void {
+    const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
+    const factor = 1 - Math.exp(-7.5 * safeDt);
+    this.smoothCursorX += (clamp(pointerNdcX, -1, 1) - this.smoothCursorX) * factor;
+    this.smoothCursorY += (clamp(pointerNdcY, -1, 1) - this.smoothCursorY) * factor;
+    this.cursorTapPulse = clamp(tapPulse, 0, 1);
+    this.cursorTrackWeight = clamp(weight, 0, 1);
+
+    this.root.position.set(
+      this.smoothCursorX * 0.62 * this.cursorTrackWeight,
+      this.smoothCursorY * 0.44 * this.cursorTrackWeight,
+      this.cursorTapPulse * 0.24 * this.cursorTrackWeight
+    );
+  }
+
+  /**
+   * Updates skeleton bone matrices immediately so CPU raycasting matches the
+   * current animated pose before the render call.
+   */
+  public updateSkeletonMatrices(): void {
+    this.root.updateMatrixWorld(true);
+    for (let i = 0; i < this.skinnedMeshes.length; i++) {
+      this.skinnedMeshes[i].skeleton?.update();
+    }
+  }
+
+  /**
    * Blends smoothly between two named poses with organic breathing and
-   * optional scroll-velocity finger trailing.
+   * optional scroll-velocity finger trailing + Stage 1 cursor press articulation.
    */
   public applyBlendedPose(
     poseA: HandPoseId,
@@ -206,19 +253,33 @@ export class HandRigController {
     const b = HAND_POSES[poseB];
     const velLag = clamp(velocity * 0.24, -0.22, 0.22);
 
+    const w = this.cursorTrackWeight;
+    const cx = this.smoothCursorX * w;
+    const cy = this.smoothCursorY * w;
+    const tap = this.cursorTapPulse * w;
+
     if (this.forearm) {
       this.forearm.bone.rotation.set(
-        this.forearm.baseEuler.x + lerp(a.forearmRot[0], b.forearmRot[0], t) + Math.sin(elapsed * 0.9) * 0.025 * breathAmount,
-        this.forearm.baseEuler.y + lerp(a.forearmRot[1], b.forearmRot[1], t),
-        this.forearm.baseEuler.z + lerp(a.forearmRot[2], b.forearmRot[2], t)
+        this.forearm.baseEuler.x +
+          lerp(a.forearmRot[0], b.forearmRot[0], t) +
+          Math.sin(elapsed * 0.9) * 0.025 * breathAmount -
+          cy * 0.11,
+        this.forearm.baseEuler.y + lerp(a.forearmRot[1], b.forearmRot[1], t) + cx * 0.14,
+        this.forearm.baseEuler.z + lerp(a.forearmRot[2], b.forearmRot[2], t) - cx * 0.08
       );
     }
 
     if (this.wrist) {
       this.wrist.bone.rotation.set(
-        this.wrist.baseEuler.x + lerp(a.wristRot[0], b.wristRot[0], t) + velLag * 0.65,
-        this.wrist.baseEuler.y + lerp(a.wristRot[1], b.wristRot[1], t),
-        this.wrist.baseEuler.z + lerp(a.wristRot[2], b.wristRot[2], t) + Math.cos(elapsed * 1.1) * 0.02 * breathAmount
+        this.wrist.baseEuler.x +
+          lerp(a.wristRot[0], b.wristRot[0], t) +
+          velLag * 0.65 -
+          cy * 0.14 -
+          tap * 0.12,
+        this.wrist.baseEuler.y + lerp(a.wristRot[1], b.wristRot[1], t) + cx * 0.16,
+        this.wrist.baseEuler.z +
+          lerp(a.wristRot[2], b.wristRot[2], t) +
+          Math.cos(elapsed * 1.1) * 0.02 * breathAmount
       );
     }
 
@@ -230,9 +291,27 @@ export class HandRigController {
       const phase = fi * 0.52;
       const microBreath = Math.sin(elapsed * 1.35 + phase) * 0.032 * breathAmount;
 
-      const c1 = clamp(lerp(fa.c1, fb.c1, t) + microBreath + velLag * 0.55, -0.1, 1.35);
-      const c2 = clamp(lerp(fa.c2, fb.c2, t) + microBreath * 1.2 + velLag * 0.75, -0.05, 1.38);
-      const c3 = clamp(lerp(fa.c3, fb.c3, t) + microBreath * 0.8 + velLag * 0.45, -0.05, 1.15);
+      // Double-tap press: index & middle extend crisply against glass while ring/pinky tuck slightly
+      let tapCurlDelta = 0;
+      if (tap > 0.001) {
+        if (fname === 'index' || fname === 'middle') {
+          tapCurlDelta = -tap * 0.16;
+        } else if (fname === 'ring' || fname === 'pinky') {
+          tapCurlDelta = tap * 0.15;
+        }
+      }
+
+      const c1 = clamp(lerp(fa.c1, fb.c1, t) + microBreath + velLag * 0.55 + tapCurlDelta, -0.12, 1.35);
+      const c2 = clamp(
+        lerp(fa.c2, fb.c2, t) + microBreath * 1.2 + velLag * 0.75 + tapCurlDelta * 1.15,
+        -0.1,
+        1.38
+      );
+      const c3 = clamp(
+        lerp(fa.c3, fb.c3, t) + microBreath * 0.8 + velLag * 0.45 + tapCurlDelta * 0.8,
+        -0.08,
+        1.15
+      );
       const splay = clamp(lerp(fa.splay, fb.splay, t), -0.22, 0.22);
       const twist = lerp(fa.twist ?? 0, fb.twist ?? 0, t);
 

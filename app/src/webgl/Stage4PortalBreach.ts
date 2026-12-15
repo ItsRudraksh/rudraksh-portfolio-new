@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AssetVault } from './AssetVault';
 import { HandRigController } from './HandRigController';
+import { applyHandXRayToStandardMaterial, type XRaySharedUniforms } from './HandXRayMaterial';
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -17,14 +18,15 @@ interface ShatterShardState {
 }
 
 /**
- * Stage 4 — Signal Tunnel & Breach (t: 0.54 -> 0.68)
- * The 17-bone hand reaches straight into the obsidian portal_tunnel.glb aperture
+ * Stage 4 — Signal Tunnel & Non-Euclidean Stencil Breach (t: 0.54 -> 0.68)
+ * The 17-bone hand reaches into the obsidian portal_tunnel.glb aperture
  * (TUNNEL_REACH -> PART_AND_RELEASE) while all 16 SignalStrip_00..15 rings pulse
- * sequentially from mineral emerald (#1FB885) into warm daylight (#F3EFE6).
+ * into a hollow octagonal doorway framing the live 3D Citadel via stencil buffer.
  */
 export class Stage4PortalBreach {
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 80);
+  private readonly apertureScene = new THREE.Scene();
+  public readonly camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 80);
 
   private readonly shatterGroup = new THREE.Group();
   private readonly tunnelGroup = new THREE.Group();
@@ -45,9 +47,14 @@ export class Stage4PortalBreach {
   private readonly tunnelKeyLight: THREE.PointLight;
   private readonly portalRimLight: THREE.PointLight;
 
-  private readonly portalGlowGeo = new THREE.PlaneGeometry(11.5, 11.5);
-  private readonly portalGlowMat: THREE.ShaderMaterial;
-  private readonly portalGlowMesh: THREE.Mesh;
+  // Hollow octagonal doorway edge ring + stencil mask at z = -22.2
+  private readonly portalFrameGeo = new THREE.RingGeometry(1.66, 1.92, 8);
+  private readonly portalFrameMat: THREE.MeshStandardMaterial;
+  private readonly portalFrameMesh: THREE.Mesh;
+
+  private readonly apertureMaskGeo = new THREE.CircleGeometry(1.78, 8);
+  private readonly apertureMaskMat: THREE.MeshBasicMaterial;
+  public readonly apertureMaskMesh: THREE.Mesh;
 
   private readonly streakCount = 180;
   private readonly streakGeo: THREE.BufferGeometry;
@@ -55,7 +62,7 @@ export class Stage4PortalBreach {
 
   private readonly bgObsidian = new THREE.Color('#060D0B');
   private readonly bgTunnel = new THREE.Color('#0B221D');
-  private readonly bgDaylight = new THREE.Color('#DCECF5');
+  private readonly bgDaylight = new THREE.Color('#18233C');
   private readonly emeraldStripCol = new THREE.Color('#1FB885');
   private readonly ivoryStripCol = new THREE.Color('#F3EFE6');
   private readonly scratchBg = new THREE.Color();
@@ -64,9 +71,12 @@ export class Stage4PortalBreach {
   private readonly scratchSize = new THREE.Vector3();
   private readonly scratchCenter = new THREE.Vector3();
 
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointerVec2 = new THREE.Vector2();
+
   private currentFov = 45;
 
-  constructor() {
+  constructor(xrayUniforms: XRaySharedUniforms) {
     this.scene.background = new THREE.Color('#060D0B');
 
     const tunnelAmbient = new THREE.HemisphereLight(0x98e6d0, 0x050c0a, 0.45);
@@ -74,7 +84,7 @@ export class Stage4PortalBreach {
     tunnelAccentDir.position.set(2.4, 3.2, 5.0);
     this.tunnelKeyLight = new THREE.PointLight(0x1fb885, 22.0, 28, 1.5);
     this.tunnelKeyLight.position.set(0, 0.4, -1.5);
-    this.portalRimLight = new THREE.PointLight(0xf3efe6, 26.0, 34, 1.35);
+    this.portalRimLight = new THREE.PointLight(0x1fb885, 18.0, 34, 1.35);
     this.portalRimLight.position.set(0, 0.5, -19.5);
     this.scene.add(tunnelAmbient, tunnelAccentDir, this.tunnelKeyLight, this.portalRimLight);
 
@@ -103,6 +113,7 @@ export class Stage4PortalBreach {
       emissive: new THREE.Color('#0E4A36'),
       emissiveIntensity: 0.35,
     });
+    applyHandXRayToStandardMaterial(this.handPbrMat, xrayUniforms);
 
     this.buildFallbackShatter();
     this.buildFallbackTunnel();
@@ -110,40 +121,38 @@ export class Stage4PortalBreach {
     this.scene.add(this.tunnelGroup);
     this.scene.add(this.handGroup);
 
-    // Warm radial exit portal aura at far end of tunnel
-    this.portalGlowMat = new THREE.ShaderMaterial({
+    // Hollow octagonal mineral-emerald portal doorway frame (center 100% open)
+    this.portalFrameMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#0D3B2C'),
+      emissive: new THREE.Color('#1FB885'),
+      emissiveIntensity: 1.55,
+      roughness: 0.2,
+      metalness: 0.55,
+      side: THREE.DoubleSide,
       toneMapped: false,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uProgress: { value: 0 },
-      },
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        precision highp float;
-        uniform float uProgress;
-        varying vec2 vUv;
-        void main() {
-          float r = length(vUv - 0.5) * 2.0;
-          if (r > 1.0) discard;
-          float core = exp(-r * r * 6.5);
-          float halo = exp(-r * r * 2.1) * 0.65;
-          vec3 col = mix(vec3(0.12, 0.72, 0.52), vec3(1.06, 1.02, 0.95), core);
-          float alpha = clamp((core + halo) * (0.68 + uProgress * 0.55), 0.0, 1.0);
-          gl_FragColor = vec4(col * (1.35 + uProgress * 1.15), alpha);
-        }
-      `,
     });
-    this.portalGlowMesh = new THREE.Mesh(this.portalGlowGeo, this.portalGlowMat);
-    this.portalGlowMesh.position.set(0, 0, -21.5);
-    this.scene.add(this.portalGlowMesh);
+    this.portalFrameMesh = new THREE.Mesh(this.portalFrameGeo, this.portalFrameMat);
+    this.portalFrameMesh.position.set(0, 0, -22.2);
+    this.portalFrameMesh.rotation.z = Math.PI / 8;
+    this.scene.add(this.portalFrameMesh);
+
+    // Octagonal stencil mask (stamped only in stencil pass with colorWrite/depthWrite false)
+    this.apertureMaskMat = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE.DoubleSide,
+      stencilWrite: true,
+      stencilRef: 1,
+      stencilFunc: THREE.AlwaysStencilFunc,
+      stencilFail: THREE.KeepStencilOp,
+      stencilZFail: THREE.KeepStencilOp,
+      stencilZPass: THREE.ReplaceStencilOp,
+    });
+    this.apertureMaskMesh = new THREE.Mesh(this.apertureMaskGeo, this.apertureMaskMat);
+    this.apertureMaskMesh.position.set(0, 0, -22.2);
+    this.apertureMaskMesh.rotation.z = Math.PI / 8;
+    this.apertureScene.add(this.apertureMaskMesh);
 
     // Tunnel speed bokeh particles
     const pos = new Float32Array(this.streakCount * 3);
@@ -365,6 +374,7 @@ export class Stage4PortalBreach {
 
   public precompile(renderer: THREE.WebGLRenderer): void {
     renderer.compile(this.scene, this.camera);
+    renderer.compile(this.apertureScene, this.camera);
   }
 
   public resize(width: number, height: number): void {
@@ -373,10 +383,37 @@ export class Stage4PortalBreach {
   }
 
   public getExposure(progress: number): number {
-    // Smooth warm-daylight exposure pulse: 1.08 -> 1.82 near breach exit (0.675) -> 1.10 in Stage 5
+    // Zero blinding whiteout flash: stay smoothly within 1.08 -> 1.16 max
     const rampUp = smoothstep(0.58, 0.675, progress);
     const rampDown = smoothstep(0.675, 0.73, progress);
-    return 1.08 + rampUp * 0.74 - rampDown * 0.72;
+    return 1.08 + rampUp * 0.08 - rampDown * 0.06;
+  }
+
+  public raycastHand(pointerNdcX: number, pointerNdcY: number): boolean {
+    if (!this.handRig || !this.handGroup.visible) return false;
+    this.handRig.updateSkeletonMatrices();
+    this.pointerVec2.set(pointerNdcX, pointerNdcY);
+    this.raycaster.setFromCamera(this.pointerVec2, this.camera);
+    const hits = this.raycaster.intersectObject(this.handGroup, true);
+    return hits.length > 0;
+  }
+
+  /**
+   * Stamps the octagonal aperture mask at z = -22.2 into the target's stencil buffer
+   * (`stencilRef = 1`) using depth testing so tunnel ribs & reaching hand occlude cleanly.
+   */
+  public stampApertureStencil(
+    renderer: THREE.WebGLRenderer,
+    target: THREE.WebGLRenderTarget
+  ): void {
+    const prevAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    try {
+      renderer.setRenderTarget(target);
+      renderer.render(this.apertureScene, this.camera);
+    } finally {
+      renderer.autoClear = prevAutoClear;
+    }
   }
 
   public render(
@@ -395,7 +432,6 @@ export class Stage4PortalBreach {
     const shrink = p > 0.65 ? Math.max(0.001, 1 - smoothstep(0.65, 0.96, p)) : 1;
 
     this.streakMat.uniforms.uTime.value = elapsed;
-    this.portalGlowMat.uniforms.uProgress.value = p;
 
     for (let i = 0; i < this.shardStates.length; i++) {
       const s = this.shardStates[i];
@@ -427,9 +463,11 @@ export class Stage4PortalBreach {
       mat.emissiveIntensity = 1.65 + pulse * 2.1 + p * 0.8;
     }
 
-    // Tunnel rotation & exit portal glow
-    this.tunnelGroup.rotation.z = elapsed * 0.1 + p * 0.78;
-    this.portalGlowMesh.scale.setScalar(0.95 + p * 1.35);
+    // Tunnel rotation & aligned doorway frame
+    const tunnelRot = elapsed * 0.1 + p * 0.78;
+    this.tunnelGroup.rotation.z = tunnelRot;
+    this.portalFrameMesh.rotation.z = tunnelRot + Math.PI / 8;
+    this.apertureMaskMesh.rotation.z = tunnelRot + Math.PI / 8;
 
     if (p < 0.62) {
       this.scratchBg.lerpColors(this.bgObsidian, this.bgTunnel, p / 0.62);
@@ -438,7 +476,7 @@ export class Stage4PortalBreach {
     }
     (this.scene.background as THREE.Color).copy(this.scratchBg);
 
-    // FOV warps 45 -> 74 -> 40 on pure forward Z-dolly
+    // FOV warps 45 -> 74 -> 40 on pure forward Z-dolly right into z = -22.2 portal
     const nextFov =
       p < 0.55
         ? 45 + 29 * smoothstep(0, 0.55, p)
@@ -450,11 +488,12 @@ export class Stage4PortalBreach {
     }
 
     this.camera.position.set(
-      pointerNdcX * 0.3 * (1 - p * 0.6),
-      pointerNdcY * 0.2 * (1 - p * 0.6),
-      3.8 - p * 19.2
+      pointerNdcX * 0.3 * (1 - p * 0.75),
+      pointerNdcY * 0.2 * (1 - p * 0.75),
+      3.8 - p * 25.65
     );
     this.camera.lookAt(0, 0, this.camera.position.z - 8.0);
+    this.camera.updateMatrixWorld();
     this.tunnelKeyLight.position.set(0, 0.35, this.camera.position.z - 4.8);
 
     // 17-bone hand: reaches forward into the aperture, then splays wide and lowers out of frame
@@ -472,7 +511,7 @@ export class Stage4PortalBreach {
     }
 
     renderer.setRenderTarget(outputTarget);
-    renderer.clear();
+    renderer.clear(true, true, true);
     renderer.render(this.scene, this.camera);
   }
 
@@ -483,8 +522,10 @@ export class Stage4PortalBreach {
     for (const m of this.stripMats) {
       m.dispose();
     }
-    this.portalGlowGeo.dispose();
-    this.portalGlowMat.dispose();
+    this.portalFrameGeo.dispose();
+    this.portalFrameMat.dispose();
+    this.apertureMaskGeo.dispose();
+    this.apertureMaskMat.dispose();
     this.streakGeo.dispose();
     this.streakMat.dispose();
 

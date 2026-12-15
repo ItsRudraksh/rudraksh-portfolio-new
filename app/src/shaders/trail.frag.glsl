@@ -9,6 +9,8 @@ uniform float uAspect;
 uniform float uDecay;
 uniform float uTime;
 uniform float uSeed;
+uniform float uTapImpact;
+uniform vec2 uTapOrigin;
 
 varying vec2 vUv;
 
@@ -41,16 +43,19 @@ float fbm(vec2 p) {
 }
 
 void main() {
-  float prev = texture2D(tPrev, vUv).r * uDecay;
+  vec2 prevSample = texture2D(tPrev, vUv).rg;
+  float prev = prevSample.r * uDecay;
+  float prevCrack = prevSample.g * mix(uDecay, 1.0, 0.25);
+
   vec2 p = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
 
   // Subtle central aperture so the hand pressed behind glass is faintly discernible immediately
   float r = length(p);
   float angle = atan(p.y, p.x);
   float crackNoise = fbm(vec2(angle * 4.0, r * 12.0 + uTime * 0.015));
-  float ringDist = abs(r - 0.205 - (crackNoise - 0.5) * 0.026);
-  float seedRing = smoothstep(0.018, 0.0, ringDist) * 0.36;
-  float centerHint = smoothstep(0.19, 0.04, r) * 0.54;
+  float ringDist = abs(r - 0.19 - (crackNoise - 0.5) * 0.036);
+  float seedRing = smoothstep(0.012, 0.0, ringDist) * 0.18;
+  float centerHint = smoothstep(0.18, 0.02, r) * 0.42;
 
   float baseFloor = max(seedRing, centerHint);
   if (uSeed > 0.5) {
@@ -74,6 +79,35 @@ void main() {
     brush = smoothstep(radius, radius * 0.18, dist + crystalEdge);
   }
 
-  float nextVal = clamp(max(max(prev, baseFloor), brush), 0.0, 1.0);
-  gl_FragColor = vec4(nextVal, nextVal, nextVal, 1.0);
+  // Double-tap radial hairline crystal fractures (7 jagged spokes radiating from uTapOrigin)
+  float tapCrack = 0.0;
+  float tapMelt = 0.0;
+  if (uTapImpact > 0.01) {
+    vec2 tapOriginWorld = vec2((uTapOrigin.x - 0.5) * uAspect, uTapOrigin.y - 0.5);
+    vec2 tp = p - tapOriginWorld;
+    float tDist = length(tp);
+    float tAng = atan(tp.y, tp.x);
+
+    float zigzag = (fbm(vec2(tDist * 26.0, tAng * 2.5 + uTime * 0.3)) - 0.5) * 0.62;
+    float spokeCoord = (tAng + 3.14159265) / (6.2831853 / 7.0) + zigzag;
+    float spokeDist = abs(fract(spokeCoord) - 0.5) * max(tDist, 0.02);
+
+    // Secondary branching hairline sub-fractures
+    float subCoord = (tAng + 1.1) / (6.2831853 / 14.0) - zigzag * 1.4;
+    float subDist = abs(fract(subCoord) - 0.5) * max(tDist, 0.02);
+
+    float maxReach = 0.24 + 0.08 * fbm(vec2(tAng * 3.0, 1.7));
+    float radialAtten = (1.0 - smoothstep(0.03, maxReach, tDist));
+    float primaryLine = (1.0 - smoothstep(0.0022, 0.0085, spokeDist)) * radialAtten;
+    float branchLine = (1.0 - smoothstep(0.0015, 0.0058, subDist))
+                     * smoothstep(0.045, 0.10, tDist) * radialAtten * 0.72;
+    float impactHub = smoothstep(0.042, 0.006, tDist);
+
+    tapCrack = clamp((max(primaryLine, branchLine) + impactHub * 0.85) * uTapImpact, 0.0, 1.0);
+    tapMelt = clamp((impactHub * 0.48 + primaryLine * 0.32) * uTapImpact, 0.0, 1.0);
+  }
+
+  float nextMelt = clamp(max(max(max(prev, baseFloor), brush), tapMelt), 0.0, 1.0);
+  float nextCrack = clamp(max(prevCrack, tapCrack), 0.0, 1.0);
+  gl_FragColor = vec4(nextMelt, nextCrack, nextMelt, 1.0);
 }

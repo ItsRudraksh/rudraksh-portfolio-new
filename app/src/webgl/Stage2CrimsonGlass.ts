@@ -6,6 +6,7 @@ import matcapRimFrag from '../shaders/matcapRim.frag.glsl';
 import refractionFrag from '../shaders/refraction.frag.glsl';
 import type { AssetVault } from './AssetVault';
 import { HandRigController } from './HandRigController';
+import { applyHandXRayToStandardMaterial, type XRaySharedUniforms } from './HandXRayMaterial';
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -27,12 +28,25 @@ interface BurstShardState {
   spin: THREE.Vector3;
 }
 
+interface FloatingGlassShardEntry {
+  obj: THREE.Object3D;
+  basePos: THREE.Vector3;
+  baseRot: THREE.Euler;
+  phase: number;
+  upSpeed: number;
+  offset: THREE.Vector3;
+  vel: THREE.Vector3;
+  angOffset: THREE.Vector3;
+  angVel: THREE.Vector3;
+  flickCooldown: number;
+}
+
 /**
  * Stage 2 — The Fracture (t: 0.16 -> 0.36)
- * Match-cut from Stage 1's CLENCH_FIST: 42 obsidian shatter shards explode radially
+ * Match-cut from Stage 1's CLENCH_FIST: 42 crimson-obsidian shatter shards explode radially
  * from the fist while the 17-bone hand relaxes into WEIGHTLESS_FALL with scroll-velocity
- * finger trailing. Pure 1-axis downward Y-drop camera while 16 refractive glass prisms
- * stream upward past the lens.
+ * finger trailing. Real Beer-Lambert refractive glass prisms stream upward with cursor-flick
+ * damped spring physics.
  */
 export class Stage2CrimsonGlass {
   private sceneFBO: THREE.WebGLRenderTarget;
@@ -54,13 +68,7 @@ export class Stage2CrimsonGlass {
   private readonly burstGroup = new THREE.Group();
   private readonly burstShards: BurstShardState[] = [];
   private readonly shardCluster = new THREE.Group();
-  private readonly shardEntries: Array<{
-    obj: THREE.Object3D;
-    basePos: THREE.Vector3;
-    baseRot: THREE.Euler;
-    phase: number;
-    upSpeed: number;
-  }> = [];
+  private readonly shardEntries: FloatingGlassShardEntry[] = [];
 
   private fallbackSilhouette: THREE.Group | null = null;
   private fallbackShards: THREE.Group | null = null;
@@ -74,11 +82,22 @@ export class Stage2CrimsonGlass {
   private readonly fallbackMatcapTex: THREE.DataTexture;
 
   private readonly scratchCenter = new THREE.Vector3();
+  private readonly scratchWorldPos = new THREE.Vector3();
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointerVec2 = new THREE.Vector2();
 
   private smoothParallaxX = 0;
   private smoothParallaxY = 0;
+  private prevPointerNdcX = 0;
+  private prevPointerNdcY = 0;
+  private hasPrevPointer = false;
 
-  constructor(rtType: THREE.TextureDataType, width: number, height: number) {
+  constructor(
+    rtType: THREE.TextureDataType,
+    width: number,
+    height: number,
+    xrayUniforms: XRaySharedUniforms
+  ) {
     const fboW = Math.max(1, width);
     const fboH = Math.max(1, height);
 
@@ -120,18 +139,23 @@ export class Stage2CrimsonGlass {
     keyLight.position.set(-3.2, 3.6, 4.4);
     const crimsonRimLight = new THREE.DirectionalLight(0xe04868, 3.2);
     crimsonRimLight.position.set(3.8, 1.6, -3.2);
-    const mineralKicker = new THREE.DirectionalLight(0x1fb885, 0.72);
-    mineralKicker.position.set(-2.8, -1.8, -2.5);
-    this.bgScene.add(studioHemi, keyLight, crimsonRimLight, mineralKicker);
+    const subtleKicker = new THREE.DirectionalLight(0x88304c, 0.72);
+    subtleKicker.position.set(-2.8, -1.8, -2.5);
+    this.bgScene.add(studioHemi, keyLight, crimsonRimLight, subtleKicker);
 
     this.silhouetteMat = new THREE.ShaderMaterial({
       toneMapped: false,
       uniforms: {
         tMatcap: { value: this.fallbackMatcapTex },
+        tNoiseLut: xrayUniforms.tNoiseLut,
         uRimColor: { value: new THREE.Color('#E04868') },
         uRimPower: { value: 2.35 },
         uRimIntensity: { value: 1.3 },
-        uTime: { value: 0 },
+        uTime: xrayUniforms.uTime,
+        uLensNdc: xrayUniforms.uLensNdc,
+        uLensRadius: xrayUniforms.uLensRadius,
+        uResolution: xrayUniforms.uResolution,
+        uAspect: xrayUniforms.uAspect,
       },
       vertexShader: matcapRimVert,
       fragmentShader: matcapRimFrag,
@@ -145,14 +169,16 @@ export class Stage2CrimsonGlass {
       emissive: new THREE.Color('#350612'),
       emissiveIntensity: 0.22,
     });
+    applyHandXRayToStandardMaterial(this.bustPbrMat, xrayUniforms);
 
+    // Crimson-obsidian burst shards so Stage 1->2 seam has zero emerald clash
     this.burstShardMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#13221D'),
+      color: new THREE.Color('#16060B'),
       metalness: 0.88,
       roughness: 0.14,
       envMapIntensity: 1.5,
-      emissive: new THREE.Color('#1FB885'),
-      emissiveIntensity: 0.35,
+      emissive: new THREE.Color('#5C0B22'),
+      emissiveIntensity: 0.42,
       side: THREE.DoubleSide,
     });
 
@@ -230,7 +256,7 @@ export class Stage2CrimsonGlass {
     blitQuad.renderOrder = -10;
     this.glassScene.add(blitQuad);
 
-    // 4. Foreground chromatic glass shards streaming upward
+    // 4. Foreground Beer-Lambert refractive glass shards streaming upward
     this.refractionMat = new THREE.ShaderMaterial({
       toneMapped: false,
       transparent: true,
@@ -261,6 +287,21 @@ export class Stage2CrimsonGlass {
     this.silhouetteGroup.add(group);
   }
 
+  private createShardEntry(mesh: THREE.Object3D, phase: number, upSpeed: number): FloatingGlassShardEntry {
+    return {
+      obj: mesh,
+      basePos: mesh.position.clone(),
+      baseRot: mesh.rotation.clone(),
+      phase,
+      upSpeed,
+      offset: new THREE.Vector3(),
+      vel: new THREE.Vector3(),
+      angOffset: new THREE.Vector3(),
+      angVel: new THREE.Vector3(),
+      flickCooldown: 0,
+    };
+  }
+
   private buildFallbackShards(): void {
     const group = new THREE.Group();
     const count = 16;
@@ -271,18 +312,12 @@ export class Stage2CrimsonGlass {
       const mesh = new THREE.Mesh(geo, this.refractionMat);
       mesh.position.set(
         Math.cos(angle) * radius,
-        ((i / count) - 0.5) * 4.4,
+        (i / count - 0.5) * 4.4,
         0.5 + ((i % 5) - 2) * 0.42
       );
       mesh.rotation.set(i * 0.61, i * 0.94, i * 0.43);
       group.add(mesh);
-      this.shardEntries.push({
-        obj: mesh,
-        basePos: mesh.position.clone(),
-        baseRot: mesh.rotation.clone(),
-        phase: i * 0.55,
-        upSpeed: 0.9 + (i % 4) * 0.35,
-      });
+      this.shardEntries.push(this.createShardEntry(mesh, i * 0.55, 0.9 + (i % 4) * 0.35));
     }
     this.fallbackShards = group;
     this.shardCluster.add(group);
@@ -378,13 +413,7 @@ export class Stage2CrimsonGlass {
             this.clonedShardGeos.push(geo);
           }
           mesh.material = this.refractionMat;
-          this.shardEntries.push({
-            obj: mesh,
-            basePos: mesh.position.clone(),
-            baseRot: mesh.rotation.clone(),
-            phase: idx * 0.47,
-            upSpeed: 0.85 + (idx % 4) * 0.32,
-          });
+          this.shardEntries.push(this.createShardEntry(mesh, idx * 0.47, 0.85 + (idx % 4) * 0.32));
           idx++;
         }
       });
@@ -415,6 +444,18 @@ export class Stage2CrimsonGlass {
     (this.refractionMat.uniforms.uResolution.value as THREE.Vector2).set(fboW, fboH);
   }
 
+  public raycastHand(pointerNdcX: number, pointerNdcY: number): boolean {
+    if (this.handRig) {
+      this.handRig.updateSkeletonMatrices();
+    } else {
+      this.silhouetteGroup.updateMatrixWorld(true);
+    }
+    this.pointerVec2.set(pointerNdcX, pointerNdcY);
+    this.raycaster.setFromCamera(this.pointerVec2, this.camera);
+    const hits = this.raycaster.intersectObject(this.silhouetteGroup, true);
+    return hits.length > 0;
+  }
+
   public render(
     renderer: THREE.WebGLRenderer,
     outputTarget: THREE.WebGLRenderTarget,
@@ -430,7 +471,20 @@ export class Stage2CrimsonGlass {
     this.smoothParallaxX += (pointerNdcX - this.smoothParallaxX) * lerpFactor;
     this.smoothParallaxY += (pointerNdcY - this.smoothParallaxY) * lerpFactor;
 
+    if (!this.hasPrevPointer) {
+      this.prevPointerNdcX = pointerNdcX;
+      this.prevPointerNdcY = pointerNdcY;
+      this.hasPrevPointer = true;
+    }
+    const ptrDx = pointerNdcX - this.prevPointerNdcX;
+    const ptrDy = pointerNdcY - this.prevPointerNdcY;
+    this.prevPointerNdcX = pointerNdcX;
+    this.prevPointerNdcY = pointerNdcY;
+    const ptrStepMag = Math.hypot(ptrDx, ptrDy);
+    const ptrSpeed = Math.min(2.5, (ptrStepMag / safeDt) * 0.16);
+
     const localT = Math.max(0, Math.min(1, (progress - 0.16) / 0.2));
+    const isPortrait = this.camera.aspect < 0.85;
 
     // 17-bone hand: CLENCH_FIST -> WEIGHTLESS_FALL with scroll-velocity finger lag
     if (this.handRig) {
@@ -476,35 +530,88 @@ export class Stage2CrimsonGlass {
     this.silhouetteMat.uniforms.uTime.value = elapsed;
     this.dustMat.uniforms.uTime.value = elapsed;
 
+    const baseHandY = isPortrait ? -0.25 : -0.1;
     this.silhouetteGroup.rotation.y = Math.sin(elapsed * 0.38) * 0.2 + this.smoothParallaxX * 0.24;
     this.silhouetteGroup.rotation.x = -this.smoothParallaxY * 0.12;
-    this.silhouetteGroup.position.y = -0.1 + Math.sin(elapsed * 0.9) * 0.06;
+    this.silhouetteGroup.position.y = baseHandY + Math.sin(elapsed * 0.9) * 0.06;
 
-    // Pure 1-axis downward Y-drop camera while keeping hand centered
+    // Pure 1-axis downward Y-drop camera while keeping hand comfortably framed
     const dropY = 0.55 - localT * 1.25;
     this.camera.position.set(
       this.smoothParallaxX * 0.22,
       dropY + this.smoothParallaxY * 0.12,
-      4.65
+      isPortrait ? 5.45 : 4.65
     );
-    this.camera.lookAt(0, dropY * 0.15, -0.35);
+    this.camera.lookAt(0, dropY * 0.15 + (isPortrait ? -0.08 : 0), -0.35);
+    this.camera.updateMatrixWorld();
 
     // 1. Render background crimson velvet + sculpted hand + shatter burst into sceneFBO
     renderer.setRenderTarget(this.sceneFBO);
     renderer.clear();
     renderer.render(this.bgScene, this.camera);
 
-    // 2. Foreground glass prisms stream upward along +Y as camera falls downward
+    // 2. Foreground glass prisms stream upward + cursor-flick damped spring physics
     this.shardCluster.rotation.y = this.smoothParallaxX * 0.18 + elapsed * 0.04;
     this.shardCluster.rotation.x = -this.smoothParallaxY * 0.14;
+    this.shardCluster.updateMatrixWorld(true);
+
+    const sweepDirX = ptrStepMag > 1e-5 ? ptrDx / ptrStepMag : 0;
+    const sweepDirY = ptrStepMag > 1e-5 ? ptrDy / ptrStepMag : 0;
 
     for (let i = 0; i < this.shardEntries.length; i++) {
       const entry = this.shardEntries[i];
-      const streamY = ((entry.basePos.y + localT * 3.4 * entry.upSpeed + elapsed * 0.25 + 3.2) % 6.4) - 3.2;
+      if (entry.flickCooldown > 0) {
+        entry.flickCooldown = Math.max(0, entry.flickCooldown - safeDt);
+      }
+
+      const streamY =
+        ((entry.basePos.y + localT * 3.4 * entry.upSpeed + elapsed * 0.25 + 3.2) % 6.4) - 3.2;
       entry.obj.position.set(entry.basePos.x, streamY, entry.basePos.z);
-      entry.obj.rotation.x = entry.baseRot.x + Math.sin(elapsed * 0.55 + entry.phase) * 0.16;
-      entry.obj.rotation.y = entry.baseRot.y + elapsed * 0.2;
-      entry.obj.rotation.z = entry.baseRot.z + Math.cos(elapsed * 0.45 + entry.phase) * 0.1;
+
+      // Project un-displaced streaming position to screen NDC for pointer flick check
+      this.shardCluster.localToWorld(this.scratchWorldPos.copy(entry.obj.position));
+      this.scratchWorldPos.project(this.camera);
+
+      if (
+        ptrSpeed > 0.12 &&
+        entry.flickCooldown <= 0 &&
+        this.scratchWorldPos.z >= -1 &&
+        this.scratchWorldPos.z <= 1
+      ) {
+        const dxNdc = this.scratchWorldPos.x - pointerNdcX;
+        const dyNdc = this.scratchWorldPos.y - pointerNdcY;
+        const distNdc = Math.hypot(dxNdc, dyNdc);
+        if (distNdc < 0.25) {
+          const impulseScale = (1 - distNdc / 0.25) * Math.min(2.2, ptrSpeed * 2.4);
+          const pushX = sweepDirX * 0.78 + (distNdc > 0.001 ? dxNdc / distNdc : 0) * 0.45;
+          const pushY = sweepDirY * 0.78 + (distNdc > 0.001 ? dyNdc / distNdc : 0) * 0.45;
+          entry.vel.x += pushX * impulseScale * 3.8;
+          entry.vel.y += pushY * impulseScale * 3.4;
+          entry.vel.z += (Math.sin(entry.phase) * 0.7 - 0.25) * impulseScale * 2.1;
+          entry.angVel.set(
+            pushY * impulseScale * 7.2,
+            -pushX * impulseScale * 7.2,
+            (pushX - pushY) * impulseScale * 5.4
+          );
+          entry.flickCooldown = 0.16;
+        }
+      }
+
+      // Damped spring integration back to stream trajectory (zero allocations)
+      entry.vel.addScaledVector(entry.offset, -22.0 * safeDt);
+      entry.vel.multiplyScalar(Math.exp(-5.2 * safeDt));
+      entry.offset.addScaledVector(entry.vel, safeDt);
+
+      entry.angVel.addScaledVector(entry.angOffset, -18.0 * safeDt);
+      entry.angVel.multiplyScalar(Math.exp(-4.6 * safeDt));
+      entry.angOffset.addScaledVector(entry.angVel, safeDt);
+
+      entry.obj.position.add(entry.offset);
+      entry.obj.rotation.set(
+        entry.baseRot.x + Math.sin(elapsed * 0.55 + entry.phase) * 0.16 + entry.angOffset.x,
+        entry.baseRot.y + elapsed * 0.2 + entry.angOffset.y,
+        entry.baseRot.z + Math.cos(elapsed * 0.45 + entry.phase) * 0.1 + entry.angOffset.z
+      );
     }
 
     this.refractionMat.uniforms.tScene.value = this.sceneFBO.texture;

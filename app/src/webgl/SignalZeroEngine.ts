@@ -11,7 +11,9 @@ import {
   type SkyMode,
 } from '../types/signalZero';
 import type { SignalZeroDebugHandle } from '../vite-env.d';
+import fullscreenVert from '../shaders/fullscreen.vert.glsl';
 import { AssetVault } from './AssetVault';
+import { createXRaySharedUniforms, disposeXRaySharedUniforms } from './HandXRayMaterial';
 import { PostCompositePass } from './PostCompositePass';
 import { Stage1FrostGate } from './Stage1FrostGate';
 import { Stage2CrimsonGlass } from './Stage2CrimsonGlass';
@@ -44,7 +46,7 @@ function computeStageIndex(progress: number): number {
 }
 
 /**
- * Creates the single-canvas WebGL2 engine + procedural Web Audio controller for SIGNAL // ZERO.
+ * Creates the single-canvas WebGL2 engine + procedural Web Audio controller for SIGNAL // ZERO V6.
  */
 export function createSignalZeroEngine(
   container: HTMLElement,
@@ -52,6 +54,10 @@ export function createSignalZeroEngine(
 ): SignalZeroEngineAPI {
   const width = Math.max(container.clientWidth || window.innerWidth, 1);
   const height = Math.max(container.clientHeight || window.innerHeight, 1);
+
+  const adaptiveQuality = new AdaptiveQuality();
+  const isTier1 = adaptiveQuality.getTier() === 1;
+  const initialDpr = adaptiveQuality.getDpr();
 
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
@@ -64,20 +70,18 @@ export function createSignalZeroEngine(
     canvas,
     antialias: false,
     alpha: false,
-    stencil: false,
+    stencil: isTier1,
     depth: true,
     powerPreference: 'high-performance',
   });
 
-  const adaptiveQuality = new AdaptiveQuality();
-  const initialDpr = adaptiveQuality.getDpr();
   renderer.setPixelRatio(initialDpr);
   renderer.setSize(width, height, false);
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = isTier1;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   // Detect float render target support cleanly on WebGL2
   const gl = renderer.getContext();
@@ -92,27 +96,68 @@ export function createSignalZeroEngine(
 
   const fboW = Math.max(1, Math.floor(width * initialDpr));
   const fboH = Math.max(1, Math.floor(height * initialDpr));
-  const stageRtOpts: THREE.RenderTargetOptions = {
+  const stageFboA = new THREE.WebGLRenderTarget(fboW, fboH, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    format: THREE.RGBAFormat,
+    type: rtType,
+    depthBuffer: true,
+    stencilBuffer: isTier1,
+  });
+  const stageFboB = new THREE.WebGLRenderTarget(fboW, fboH, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     format: THREE.RGBAFormat,
     type: rtType,
     depthBuffer: true,
     stencilBuffer: false,
-  };
-  const stageFboA = new THREE.WebGLRenderTarget(fboW, fboH, stageRtOpts);
-  const stageFboB = new THREE.WebGLRenderTarget(fboW, fboH, stageRtOpts);
+  });
+
+  const xrayUniforms = createXRaySharedUniforms(fboW, fboH);
 
   const virtualScroll = new VirtualScroll();
   const audio = new AudioEngine();
   const vault = new AssetVault();
 
-  const stage1 = new Stage1FrostGate(rtType, fboW, fboH);
-  const stage2 = new Stage2CrimsonGlass(rtType, fboW, fboH);
-  const stage3 = new Stage3BlueprintBurn(renderer);
-  const stage4 = new Stage4PortalBreach();
-  const stage5 = new Stage5CitadelWorld();
+  const stage1 = new Stage1FrostGate(rtType, fboW, fboH, xrayUniforms);
+  const stage2 = new Stage2CrimsonGlass(rtType, fboW, fboH, xrayUniforms);
+  const stage3 = new Stage3BlueprintBurn(renderer, adaptiveQuality.tier, xrayUniforms);
+  const stage4 = new Stage4PortalBreach(xrayUniforms);
+  const stage5 = new Stage5CitadelWorld(adaptiveQuality.tier, xrayUniforms);
   const compositePass = new PostCompositePass(renderer, width, height, initialDpr, rtType);
+
+  // Tier 1 non-Euclidean stencil portal composite pass (samples stageFboB inside stencil == 1)
+  const portalCompositeScene = new THREE.Scene();
+  const portalCompositeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const portalCompositeGeo = new THREE.PlaneGeometry(2, 2);
+  const portalCompositeMat = new THREE.ShaderMaterial({
+    toneMapped: false,
+    depthTest: false,
+    depthWrite: false,
+    stencilWrite: true,
+    stencilWriteMask: 0xff,
+    stencilFunc: THREE.EqualStencilFunc,
+    stencilRef: 1,
+    stencilFuncMask: 0xff,
+    stencilFail: THREE.KeepStencilOp,
+    stencilZFail: THREE.KeepStencilOp,
+    stencilZPass: THREE.KeepStencilOp,
+    uniforms: {
+      tPortal: { value: stageFboB.texture },
+    },
+    vertexShader: fullscreenVert,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform sampler2D tPortal;
+      varying vec2 vUv;
+      void main() {
+        gl_FragColor = vec4(texture2D(tPortal, vUv).rgb, 1.0);
+      }
+    `,
+  });
+  const portalCompositeQuad = new THREE.Mesh(portalCompositeGeo, portalCompositeMat);
+  portalCompositeQuad.frustumCulled = false;
+  portalCompositeScene.add(portalCompositeQuad);
 
   let disposed = false;
   let rafId = 0;
@@ -122,7 +167,7 @@ export function createSignalZeroEngine(
   let currWidth = width;
   let currHeight = height;
 
-  // Pointer tracking state (zero allocations per frame)
+  // Pointer & X-Ray lens state (zero allocations per frame)
   let pointerNdcX = 0;
   let pointerNdcY = 0;
   let pointerUvX = 0.5;
@@ -139,6 +184,13 @@ export function createSignalZeroEngine(
   let lastDragRippleMs = 0;
   let opticalPulseTimer = 0;
   let prevPrimaryStage = 0;
+  let frameCounter = 0;
+
+  let shiftHeld = false;
+  let rightMouseHeld = false;
+  let xrayLensRadius = 0;
+  let xrayLensNdcX = 0;
+  let xrayLensNdcY = 0;
 
   const schedule: RenderSchedule = { stageA: 0, stageB: 0, blend: 0 };
 
@@ -154,8 +206,9 @@ export function createSignalZeroEngine(
     hoveredProjectId: null,
     selectedProjectId: null,
     spireOpen: false,
-    skyMode: 'day',
+    skyMode: 'twilight',
     cursorMode: 'wipe_frost',
+    xrayActive: false,
     assetsReady: false,
     loadProgress: 0,
     landmarkMarkers: stage5.screenMarkers,
@@ -168,8 +221,9 @@ export function createSignalZeroEngine(
   let lastEmittedHover: string | null = null;
   let lastEmittedSelect: string | null = null;
   let lastEmittedSpire = false;
-  let lastEmittedSky: SkyMode = 'day';
+  let lastEmittedSky: SkyMode = 'twilight';
   let lastEmittedCursor: CursorMode | null = null;
+  let lastEmittedXray = false;
   let lastEmittedReady = false;
   let lastEmittedLoad = -1;
 
@@ -189,6 +243,7 @@ export function createSignalZeroEngine(
       telemetry.spireOpen !== lastEmittedSpire ||
       telemetry.skyMode !== lastEmittedSky ||
       telemetry.cursorMode !== lastEmittedCursor ||
+      Boolean(telemetry.xrayActive) !== lastEmittedXray ||
       telemetry.assetsReady !== lastEmittedReady ||
       telemetry.loadProgress !== lastEmittedLoad;
 
@@ -202,6 +257,7 @@ export function createSignalZeroEngine(
     lastEmittedSpire = telemetry.spireOpen;
     lastEmittedSky = telemetry.skyMode;
     lastEmittedCursor = telemetry.cursorMode;
+    lastEmittedXray = Boolean(telemetry.xrayActive);
     lastEmittedReady = telemetry.assetsReady;
     lastEmittedLoad = telemetry.loadProgress;
 
@@ -220,6 +276,9 @@ export function createSignalZeroEngine(
     stageFboA.setSize(pixelW, pixelH);
     stageFboB.setSize(pixelW, pixelH);
 
+    (xrayUniforms.uResolution.value as THREE.Vector2).set(pixelW, pixelH);
+    xrayUniforms.uAspect.value = pixelW / Math.max(pixelH, 1);
+
     stage1.resize(pixelW, pixelH);
     stage2.resize(pixelW, pixelH);
     stage3.resize(currWidth, currHeight, nextDpr);
@@ -237,6 +296,10 @@ export function createSignalZeroEngine(
     })
     .then(() => {
       if (disposed) return;
+      if (vault.textures.noiseFbmLut) {
+        xrayUniforms.tNoiseLut.value = vault.textures.noiseFbmLut;
+      }
+
       stage1.attachAssets(vault);
       stage2.attachAssets(vault);
       stage3.attachAssets(vault);
@@ -248,6 +311,9 @@ export function createSignalZeroEngine(
       stage3.precompile(renderer);
       stage4.precompile(renderer);
       stage5.precompile(renderer);
+      if (isTier1) {
+        renderer.compile(portalCompositeScene, portalCompositeCam);
+      }
       compositePass.precompile(renderer);
 
       telemetry.assetsReady = true;
@@ -265,6 +331,8 @@ export function createSignalZeroEngine(
       hasSeenPointer = true;
       prevPointerUvX = u;
       prevPointerUvY = v;
+      xrayLensNdcX = u * 2 - 1;
+      xrayLensNdcY = v * 2 - 1;
     }
     const speed = Math.min(1, Math.hypot(u - pointerUvX, v - pointerUvY) * 18);
 
@@ -292,6 +360,7 @@ export function createSignalZeroEngine(
     if (
       isCitadel &&
       pointerDown &&
+      !rightMouseHeld &&
       !stage5.spireOpen &&
       !nextHover &&
       !stage5.hoveredSpire &&
@@ -309,6 +378,10 @@ export function createSignalZeroEngine(
 
   const onPointerDown = (e: PointerEvent) => {
     updatePointerFromEvent(e);
+    if (e.button === 2) {
+      rightMouseHeld = true;
+      return;
+    }
     if (e.target === canvas) {
       pointerDown = true;
       pointerDownClientX = e.clientX;
@@ -317,11 +390,15 @@ export function createSignalZeroEngine(
   };
 
   const onPointerUp = (e: PointerEvent) => {
+    if (e.button === 2) {
+      rightMouseHeld = false;
+      return;
+    }
     const wasDownOnCanvas = pointerDown;
     pointerDown = false;
     updatePointerFromEvent(e);
 
-    if (!wasDownOnCanvas || e.target !== canvas) return;
+    if (e.button !== 0 || !wasDownOnCanvas || e.target !== canvas) return;
     const dragDist = Math.hypot(e.clientX - pointerDownClientX, e.clientY - pointerDownClientY);
     if (dragDist >= 7) return;
 
@@ -347,6 +424,24 @@ export function createSignalZeroEngine(
     }
   };
 
+  const onContextMenu = (e: MouseEvent) => {
+    e.preventDefault();
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Shift') shiftHeld = true;
+  };
+
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (e.key === 'Shift') shiftHeld = false;
+  };
+
+  const onWindowBlur = () => {
+    shiftHeld = false;
+    rightMouseHeld = false;
+    pointerDown = false;
+  };
+
   const onWindowResize = () => {
     applyResize(
       container.clientWidth || window.innerWidth,
@@ -363,9 +458,13 @@ export function createSignalZeroEngine(
       : null;
   resizeObserver?.observe(container);
 
+  canvas.addEventListener('contextmenu', onContextMenu);
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   window.addEventListener('pointerdown', onPointerDown, { passive: true });
   window.addEventListener('pointerup', onPointerUp, { passive: true });
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onWindowBlur);
   window.addEventListener('resize', onWindowResize);
 
   const resolveRenderSchedule = (t: number, out: RenderSchedule) => {
@@ -425,6 +524,11 @@ export function createSignalZeroEngine(
         stage4.render(renderer, target, t, elapsed, pointerNdcX, pointerNdcY);
         break;
       default:
+        // Throttle static Citadel shadow-map re-rasterization to every 4th frame (~4x shadow perf boost on iGPU)
+        if (isTier1) {
+          renderer.shadowMap.autoUpdate = false;
+          renderer.shadowMap.needsUpdate = frameCounter % 4 === 0;
+        }
         stage5.render(
           renderer,
           target,
@@ -441,9 +545,26 @@ export function createSignalZeroEngine(
     }
   };
 
+  const raycastActiveHand = (primaryStage: number): boolean => {
+    if (!hasSeenPointer) return false;
+    switch (primaryStage) {
+      case 0:
+        return stage1.raycastHand(pointerNdcX, pointerNdcY);
+      case 1:
+        return stage2.raycastHand(pointerNdcX, pointerNdcY);
+      case 2:
+        return stage3.raycastHand(pointerNdcX, pointerNdcY);
+      case 3:
+        return stage4.raycastHand(pointerNdcX, pointerNdcY);
+      default:
+        return false;
+    }
+  };
+
   const tick = (nowMs: number) => {
     if (disposed) return;
     rafId = requestAnimationFrame(tick);
+    frameCounter++;
 
     const rawDt = (nowMs - lastTimeMs) / 1000;
     lastTimeMs = nowMs;
@@ -480,16 +601,62 @@ export function createSignalZeroEngine(
     const timerPulse = opticalPulseTimer > 0 ? Math.sin((opticalPulseTimer / 0.28) * Math.PI) : 0;
     const opticalPulse = Math.min(1, Math.max(boundaryPulse * 0.85, timerPulse));
 
-    renderStage(schedule.stageA, stageFboA, t, vel, dt, pointerActive);
-    if (schedule.blend > 0.001 && schedule.stageB !== schedule.stageA) {
-      renderStage(schedule.stageB, stageFboB, t, vel, dt, pointerActive);
+    // Update Liquid-Reveal Cyborg X-Ray lens uniforms before rendering stages
+    const canHoverXray = primaryStage === 0 ? stage1.meltRatio > 0.32 || t > 0.08 : primaryStage <= 3;
+    const handHovered =
+      isTier1 && !shiftHeld && !rightMouseHeld && canHoverXray
+        ? raycastActiveHand(primaryStage)
+        : false;
+    const wantsXray = isTier1 && (shiftHeld || rightMouseHeld || handHovered);
+    const targetLensR = wantsXray ? 0.22 : 0.0;
+    xrayLensRadius += (targetLensR - xrayLensRadius) * (1 - Math.exp(-11.0 * dt));
+    const lensTrackFactor = 1 - Math.exp(-20.0 * dt);
+    xrayLensNdcX += (pointerNdcX - xrayLensNdcX) * lensTrackFactor;
+    xrayLensNdcY += (pointerNdcY - xrayLensNdcY) * lensTrackFactor;
+
+    (xrayUniforms.uLensNdc.value as THREE.Vector2).set(xrayLensNdcX, xrayLensNdcY);
+    xrayUniforms.uLensRadius.value = xrayLensRadius;
+    xrayUniforms.uTime.value = elapsed;
+
+    // Tier 1 non-Euclidean Stencil Portal in Stage 4 -> Stage 5
+    const stencilPortalActive = isTier1 && schedule.stageA === 3;
+    if (stencilPortalActive) {
+      // 1. Render live Stage 5 Citadel cleanly into stageFboB
+      renderStage(4, stageFboB, t, vel, dt, pointerActive);
+      // 2. Render Stage 4 tunnel + hand into stageFboA (color + depth + stencil cleared)
+      renderStage(3, stageFboA, t, vel, dt, pointerActive);
+      // 3. Stamp octagonal apertureMaskMesh into stageFboA stencil buffer (stencilRef = 1)
+      stage4.stampApertureStencil(renderer, stageFboA);
+      // 4. Composite stageFboB inside the octagonal portal (stencilFunc === EqualStencilFunc)
+      const prevAutoClear = renderer.autoClear;
+      renderer.autoClear = false;
+      try {
+        renderer.setRenderTarget(stageFboA);
+        renderer.render(portalCompositeScene, portalCompositeCam);
+      } finally {
+        renderer.autoClear = prevAutoClear;
+        renderer.setRenderTarget(null);
+      }
+    } else {
+      renderStage(schedule.stageA, stageFboA, t, vel, dt, pointerActive);
+      if (schedule.blend > 0.001 && schedule.stageB !== schedule.stageA) {
+        renderStage(schedule.stageB, stageFboB, t, vel, dt, pointerActive);
+      }
     }
 
-    // Controlled warm-daylight exposure ramp in Stage 4 into Stage 5 + optical boundary lift
-    const baseExposure = t >= 0.54 && t <= 0.74 ? stage4.getExposure(t) : t > 0.74 ? 1.1 : 1.08;
-    const exposure = baseExposure + opticalPulse * 0.14;
+    // Consume one-shot Stage 1 frost melt shatter advance if triggered
+    if (schedule.stageA === 0 || schedule.stageB === 0) {
+      const autoTarget = stage1.consumeAutoAdvanceTarget();
+      if (autoTarget !== null) {
+        virtualScroll.jumpTo(autoTarget, false);
+      }
+    }
 
-    const vignette = THREE.MathUtils.lerp(0.36, 0.14, smoothstep(0.64, 0.74, t));
+    // Smooth bounded exposure (zero blinding whiteout flash) + optical boundary lift
+    const baseExposure = t >= 0.54 && t <= 0.74 ? stage4.getExposure(t) : t > 0.74 ? 1.1 : 1.08;
+    const exposure = baseExposure + opticalPulse * 0.1;
+
+    const vignette = THREE.MathUtils.lerp(0.36, 0.16, smoothstep(0.64, 0.74, t));
     const warpCa =
       (t >= 0.54 && t <= 0.7
         ? Math.sin(((t - 0.54) / 0.16) * Math.PI) * (0.012 + Math.abs(vel) * 0.025)
@@ -528,6 +695,7 @@ export function createSignalZeroEngine(
     telemetry.spireOpen = stage5.spireOpen;
     telemetry.skyMode = stage5.currentSkyMode;
     telemetry.cursorMode = cursorMode;
+    telemetry.xrayActive = xrayLensRadius > 0.015;
 
     audio.update(t, vel, pointerSpeed, stage3.currentBurnProgress);
     emitTelemetry();
@@ -586,9 +754,13 @@ export function createSignalZeroEngine(
       cancelAnimationFrame(rafId);
 
       resizeObserver?.disconnect();
+      canvas.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('resize', onWindowResize);
 
       if (window.__SIGNAL_ZERO__ === debugHandle) {
@@ -602,6 +774,9 @@ export function createSignalZeroEngine(
       stage3.dispose();
       stage4.dispose();
       stage5.dispose();
+      portalCompositeGeo.dispose();
+      portalCompositeMat.dispose();
+      disposeXRaySharedUniforms(xrayUniforms);
       compositePass.dispose();
       stageFboA.dispose();
       stageFboB.dispose();

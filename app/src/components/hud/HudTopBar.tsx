@@ -7,11 +7,16 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { SIGNAL_ZERO_STAGES, type EngineTelemetry } from '@/types/signalZero';
+import {
+  SIGNAL_ZERO_STAGES,
+  type EngineTelemetry,
+  type SkyMode,
+} from '@/types/signalZero';
 import { cn } from '@/lib/utils';
 
 export interface HudTopBarProps {
   telemetry: EngineTelemetry;
+  skyMode?: SkyMode;
   audioEnabled: boolean;
   onToggleAudio: () => void | Promise<void>;
   onJumpToStage: (stageIndex: number, instant?: boolean) => void;
@@ -19,11 +24,14 @@ export interface HudTopBarProps {
 
 export function HudTopBar({
   telemetry,
+  skyMode,
   audioEnabled,
   onToggleAudio,
   onJumpToStage,
 }: HudTopBarProps) {
   const activeStage = telemetry.stageIndex;
+  const activeSkyMode = skyMode ?? telemetry.skyMode;
+  const isDaylight = activeStage >= 4 && activeSkyMode !== 'twilight';
   const roundedFps = Math.max(0, Math.round(telemetry.fps));
   const isDebug =
     typeof window !== 'undefined' &&
@@ -33,10 +41,16 @@ export function HudTopBar({
     <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:gap-4 sm:px-6 sm:pt-5">
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed top-0 left-0 -z-10 h-44 w-80 sm:h-52 sm:w-[440px]"
+        className={cn(
+          'pointer-events-none fixed top-0 left-0 -z-10 transition-all duration-300',
+          isDaylight
+            ? 'h-64 w-[24rem] sm:h-80 sm:w-[620px]'
+            : 'h-44 w-80 sm:h-52 sm:w-[440px]'
+        )}
         style={{
-          background:
-            'radial-gradient(ellipse 80% 75% at 0% 0%, rgba(6, 13, 11, 0.72) 0%, rgba(6, 13, 11, 0.26) 52%, rgba(6, 13, 11, 0) 94%)',
+          background: isDaylight
+            ? 'radial-gradient(ellipse 68% 64% at 0% 0%, rgba(5, 11, 9, 0.62) 0%, rgba(5, 11, 9, 0.24) 40%, rgba(5, 11, 9, 0) 70%)'
+            : 'radial-gradient(ellipse 75% 70% at 0% 0%, rgba(6, 13, 11, 0.68) 0%, rgba(6, 13, 11, 0.22) 44%, rgba(6, 13, 11, 0) 72%)',
         }}
       />
 
@@ -47,10 +61,22 @@ export function HudTopBar({
         aria-label="Rudraksh Kapoor, jump to Act I"
         className="pointer-events-auto group flex shrink-0 flex-col items-start text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1FB885]"
       >
-        <span className="font-display text-[15px] sm:text-lg font-semibold leading-none text-[#F3EFE6] signal-text-shadow whitespace-nowrap transition-colors duration-150 group-hover:text-[#1FB885]">
+        <span
+          className={cn(
+            'font-display text-[15px] sm:text-lg font-semibold leading-none text-[#F3EFE6] whitespace-nowrap transition-colors duration-150 group-hover:text-[#1FB885]',
+            isDaylight ? 'signal-text-shadow-daylight' : 'signal-text-shadow'
+          )}
+        >
           Rudraksh Kapoor
         </span>
-        <span className="hidden sm:block mt-1 font-mono text-[11px] tracking-[0.04em] text-[#DCE6DF]/88 signal-sub-shadow whitespace-nowrap">
+        <span
+          className={cn(
+            'hidden sm:block mt-1 font-mono text-[11px] tracking-[0.04em] whitespace-nowrap',
+            isDaylight
+              ? 'text-[#F3EFE6]/95 signal-sub-shadow-daylight'
+              : 'text-[#DCE6DF]/88 signal-sub-shadow'
+          )}
+        >
           Software &amp; 3D Systems · Ambala, IN
         </span>
       </button>
@@ -58,8 +84,10 @@ export function HudTopBar({
       {/* Top-Right Slim Glass Pill: Skip to Citadel, Audio Toggle & Stage Scrubber */}
       <div
         className={cn(
-          'pointer-events-auto flex items-center gap-1 rounded-full border border-[#F3EFE6]/14 bg-[#07110e]/76 px-1.5 py-1 backdrop-blur-xl sm:gap-2 sm:px-2',
-          'shadow-[0_8px_24px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(243,239,230,0.14)]'
+          'pointer-events-auto flex items-center gap-1 rounded-full border px-1.5 py-1 backdrop-blur-xl sm:gap-2 sm:px-2',
+          isDaylight
+            ? 'border-[#F3EFE6]/22 bg-[#06100d]/86 shadow-[0_10px_28px_rgba(4,12,10,0.44),inset_0_1px_0_rgba(243,239,230,0.18)]'
+            : 'border-[#F3EFE6]/14 bg-[#07110e]/76 shadow-[0_8px_24px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(243,239,230,0.14)]'
         )}
       >
         {activeStage < 4 && (

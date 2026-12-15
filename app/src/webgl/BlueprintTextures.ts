@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 export interface BlueprintTextureBundle {
   textures: THREE.CanvasTexture[];
+  updateAnimated: (elapsed: number) => void;
   dispose: () => void;
 }
 
@@ -34,15 +35,15 @@ function drawBlueprintGrid(ctx: CanvasRenderingContext2D, w: number, h: number, 
   ctx.strokeStyle = 'rgba(165, 235, 210, 0.42)';
   ctx.lineWidth = 2;
   ctx.strokeRect(18, 18, w - 36, h - 36);
-  ctx.strokeStyle = 'rgba(16, 224, 128, 0.35)';
+  ctx.strokeStyle = 'rgba(31, 184, 133, 0.38)';
   ctx.lineWidth = 1;
   ctx.strokeRect(24, 24, w - 48, h - 48);
 
   // Header metadata block
-  ctx.fillStyle = 'rgba(16, 224, 128, 0.14)';
+  ctx.fillStyle = 'rgba(31, 184, 133, 0.16)';
   ctx.fillRect(24, 24, w - 48, 36);
   ctx.fillStyle = '#d8f3ea';
-  ctx.font = '600 15px "JetBrains Mono", monospace';
+  ctx.font = '600 15px "IBM Plex Mono", monospace';
   ctx.fillText(title, 38, 47);
   ctx.fillStyle = '#1FB885';
   ctx.textAlign = 'right';
@@ -62,13 +63,13 @@ function drawSqlGraph(ctx: CanvasRenderingContext2D, w: number, h: number) {
     ctx.fillRect(x, y, bw, bh);
     ctx.strokeRect(x, y, bw, bh);
 
-    ctx.fillStyle = 'rgba(16, 224, 128, 0.22)';
+    ctx.fillStyle = 'rgba(31, 184, 133, 0.22)';
     ctx.fillRect(x, y, bw, 26);
     ctx.fillStyle = '#f4f8f5';
-    ctx.font = '600 13px "JetBrains Mono", monospace';
+    ctx.font = '600 13px "IBM Plex Mono", monospace';
     ctx.fillText(name, x + 10, y + 18);
 
-    ctx.font = '400 12px "JetBrains Mono", monospace';
+    ctx.font = '400 12px "IBM Plex Mono", monospace';
     cols.forEach((c, idx) => {
       ctx.fillStyle = c.startsWith('PK') ? '#1FB885' : c.startsWith('FK') ? '#ffe082' : '#9ab0a4';
       ctx.fillText(c, x + 10, y + 46 + idx * 22);
@@ -79,7 +80,6 @@ function drawSqlGraph(ctx: CanvasRenderingContext2D, w: number, h: number) {
   drawTable(368, 92, 'TABLE_NODES', ['PK node_id : int4', 'FK graph_id : uuid', '   pos_xy : vec2', '   ddl_cache : jsonb']);
   drawTable(210, 290, 'FOREIGN_EDGES', ['PK edge_id : int4', 'FK src_node : int4', 'FK dst_node : int4', '   cardinality : enum']);
 
-  // Orthogonal relational connectors
   ctx.strokeStyle = '#1FB885';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -97,17 +97,16 @@ function drawSqlGraph(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.stroke();
 
   ctx.fillStyle = 'rgba(200, 240, 225, 0.65)';
-  ctx.font = '400 12px "JetBrains Mono", monospace';
+  ctx.font = '400 12px "IBM Plex Mono", monospace';
   ctx.fillText('CREATE INDEX idx_graph_ast ON schema_graph USING btree (ast_hash);', 48, h - 42);
 }
 
 function drawGlslOptics(ctx: CanvasRenderingContext2D, w: number, h: number) {
-  drawBlueprintGrid(ctx, w, h, 'GLSL // CHROMATIC DISPERSION', 'IOR-RGB');
+  drawBlueprintGrid(ctx, w, h, 'GLSL // CHROMATIC DISPERSION', 'IOR-2.40');
 
   const cx = w * 0.44;
   const cy = h * 0.52;
 
-  // Isometric prism triangle
   ctx.strokeStyle = '#e0f7ef';
   ctx.lineWidth = 2.2;
   ctx.beginPath();
@@ -117,7 +116,6 @@ function drawGlslOptics(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.closePath();
   ctx.stroke();
 
-  // Normal vector dashed line
   ctx.setLineDash([6, 5]);
   ctx.strokeStyle = 'rgba(154, 176, 164, 0.6)';
   ctx.beginPath();
@@ -126,7 +124,6 @@ function drawGlslOptics(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Incident white ray
   ctx.strokeStyle = '#f4f8f5';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
@@ -134,13 +131,12 @@ function drawGlslOptics(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.lineTo(cx - 56, cy - 10);
   ctx.stroke();
 
-  // RGB dispersed exit rays
   const rays = [
-    { col: '#ff5a1f', dy: -28, label: 'R : n = 1.482' },
-    { col: '#1FB885', dy: 0, label: 'G : n = 1.500' },
-    { col: '#38bdf8', dy: 28, label: 'B : n = 1.524' },
+    { col: '#ff5a1f', dy: -28, label: 'R : n = 2.32' },
+    { col: '#1FB885', dy: 0, label: 'G : n = 2.40' },
+    { col: '#38bdf8', dy: 28, label: 'B : n = 2.52' },
   ];
-  ctx.font = '500 12px "JetBrains Mono", monospace';
+  ctx.font = '500 12px "IBM Plex Mono", monospace';
   rays.forEach((ray) => {
     ctx.strokeStyle = ray.col;
     ctx.lineWidth = 2.2;
@@ -154,15 +150,14 @@ function drawGlslOptics(ctx: CanvasRenderingContext2D, w: number, h: number) {
   });
 
   ctx.fillStyle = '#d8f3ea';
-  ctx.fillText('F = pow(1.0 - max(dot(N, V), 0.0), 3.0);', 48, h - 64);
+  ctx.fillText('T = exp(-vec3(0.45, 2.2, 1.7) * thickness);', 48, h - 64);
   ctx.fillStyle = '#9ab0a4';
-  ctx.fillText('uv_ch = gl_FragCoord.xy / uRes + N.xy * ca_ior;', 48, h - 42);
+  ctx.fillText('vec3 refr = refract(-V, N, 1.0 / 2.40);', 48, h - 42);
 }
 
 function drawRustSmtc(ctx: CanvasRenderingContext2D, w: number, h: number) {
   drawBlueprintGrid(ctx, w, h, 'VINYLDECK // RUST + WINRT SMTC', 'MEM 14MB');
 
-  // Platter wireframe circles on left
   const px = 165;
   const py = 262;
   [105, 84, 62, 34, 12].forEach((r, idx) => {
@@ -173,7 +168,6 @@ function drawRustSmtc(ctx: CanvasRenderingContext2D, w: number, h: number) {
     ctx.stroke();
   });
 
-  // Tonearm schematic
   ctx.strokeStyle = '#ffe082';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
@@ -182,14 +176,13 @@ function drawRustSmtc(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.lineTo(192, 290);
   ctx.stroke();
 
-  // IPC pipeline boxes on right
   const blocks = [
     { y: 105, t: 'WINRT::SMTC_SESSION', s: 'MediaPropertiesChanged' },
     { y: 195, t: 'RUST TOKIO BRIDGE', s: 'Zero-Copy RingBuffer' },
-    { y: 285, t: 'TAURI EVENT EMIT', s: '60Hz Platter Sync' },
+    { y: 285, t: 'TAURI EVENT EMIT', s: '33.33 RPM Platter Sync' },
     { y: 375, t: 'PALETTE QUANTIZER', s: 'Lab Color Extraction' },
   ];
-  ctx.font = '600 13px "JetBrains Mono", monospace';
+  ctx.font = '600 13px "IBM Plex Mono", monospace';
   blocks.forEach((b, i) => {
     ctx.fillStyle = 'rgba(8, 22, 17, 0.85)';
     ctx.strokeStyle = i === 1 ? '#1FB885' : 'rgba(165, 235, 210, 0.55)';
@@ -199,9 +192,9 @@ function drawRustSmtc(ctx: CanvasRenderingContext2D, w: number, h: number) {
     ctx.fillStyle = '#f4f8f5';
     ctx.fillText(b.t, 336, b.y + 24);
     ctx.fillStyle = '#9ab0a4';
-    ctx.font = '400 11px "JetBrains Mono", monospace';
+    ctx.font = '400 11px "IBM Plex Mono", monospace';
     ctx.fillText(b.s, 336, b.y + 44);
-    ctx.font = '600 13px "JetBrains Mono", monospace';
+    ctx.font = '600 13px "IBM Plex Mono", monospace';
 
     if (i < blocks.length - 1) {
       ctx.strokeStyle = '#1FB885';
@@ -213,9 +206,10 @@ function drawRustSmtc(ctx: CanvasRenderingContext2D, w: number, h: number) {
   });
 }
 
-function drawSarvBatchPipeline(ctx: CanvasRenderingContext2D, w: number, h: number) {
+function drawSarvBatchPipeline(ctx: CanvasRenderingContext2D, w: number, h: number, phase = 0) {
   drawBlueprintGrid(ctx, w, h, 'SARV BIO LABS // BATCH AUDIT', 'PGSQL + JOOQ');
 
+  const activeStep = Math.floor(phase * 1.4) % 5;
   const nodes = [
     { x: 48, y: 110, w: 155, title: 'BATCH QUEUE', sub: '5 Workflow States' },
     { x: 235, y: 110, w: 155, title: 'JOOQ + PGSQL', sub: 'Dry-Run Reconcile' },
@@ -224,21 +218,21 @@ function drawSarvBatchPipeline(ctx: CanvasRenderingContext2D, w: number, h: numb
     { x: 345, y: 245, w: 195, title: 'EXPO PORTAL', sub: 'welcome.sarvbiolabs.com' },
   ];
 
-  nodes.forEach((n) => {
-    ctx.fillStyle = 'rgba(9, 22, 18, 0.88)';
-    ctx.strokeStyle = 'rgba(16, 224, 128, 0.72)';
-    ctx.lineWidth = 1.6;
+  nodes.forEach((n, idx) => {
+    const isActive = idx === activeStep;
+    ctx.fillStyle = isActive ? 'rgba(18, 48, 38, 0.92)' : 'rgba(9, 22, 18, 0.88)';
+    ctx.strokeStyle = isActive ? '#ffe082' : 'rgba(31, 184, 133, 0.72)';
+    ctx.lineWidth = isActive ? 2.1 : 1.6;
     ctx.fillRect(n.x, n.y, n.w, 68);
     ctx.strokeRect(n.x, n.y, n.w, 68);
     ctx.fillStyle = '#f4f8f5';
-    ctx.font = '600 13px "JetBrains Mono", monospace';
+    ctx.font = '600 13px "IBM Plex Mono", monospace';
     ctx.fillText(n.title, n.x + 12, n.y + 28);
-    ctx.fillStyle = '#9ab0a4';
-    ctx.font = '400 11px "JetBrains Mono", monospace';
+    ctx.fillStyle = isActive ? '#ffe082' : '#9ab0a4';
+    ctx.font = '400 11px "IBM Plex Mono", monospace';
     ctx.fillText(n.sub, n.x + 12, n.y + 49);
   });
 
-  // Flow connections
   ctx.strokeStyle = '#1FB885';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -252,31 +246,41 @@ function drawSarvBatchPipeline(ctx: CanvasRenderingContext2D, w: number, h: numb
   ctx.lineTo(345, 279);
   ctx.stroke();
 
-  // Telemetry sine graph at bottom
-  ctx.strokeStyle = 'rgba(255, 224, 130, 0.8)';
-  ctx.lineWidth = 1.8;
+  // Animated batch telemetry sine wave
+  ctx.strokeStyle = 'rgba(255, 224, 130, 0.88)';
+  ctx.lineWidth = 2.0;
   ctx.beginPath();
   for (let x = 48; x < w - 48; x += 6) {
     const t = (x - 48) / (w - 96);
-    const y = 408 + Math.sin(t * Math.PI * 6) * 28 * Math.sin(t * Math.PI);
+    const y = 394 + Math.sin(t * Math.PI * 6 - phase * 4.2) * 28 * Math.sin(t * Math.PI);
     if (x === 48) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
   ctx.stroke();
 
+  // Live batch cursor dot on telemetry wave
+  const cursorT = (phase * 0.35) % 1;
+  const dotX = 48 + cursorT * (w - 96);
+  const dotY = 394 + Math.sin(cursorT * Math.PI * 6 - phase * 4.2) * 28 * Math.sin(cursorT * Math.PI);
+  ctx.fillStyle = '#1FB885';
+  ctx.beginPath();
+  ctx.arc(dotX, dotY, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.fillStyle = '#d8f3ea';
-  ctx.font = '400 12px "JetBrains Mono", monospace';
+  ctx.font = '400 12px "IBM Plex Mono", monospace';
   ctx.fillText('MYSQL -> POSTGRESQL MIGRATION // STREAMING AUDIT EXPORTS', 48, h - 42);
 }
 
-function drawCadenceAcoustics(ctx: CanvasRenderingContext2D, w: number, h: number) {
+function drawCadenceAcoustics(ctx: CanvasRenderingContext2D, w: number, h: number, phase = 0) {
   drawBlueprintGrid(ctx, w, h, 'CADENCE // ACOUSTIC SWITCH MATRIX', '120HZ LAB');
 
-  // 4x5 mechanical keyswitch matrix schematic (left)
   const startX = 46;
   const startY = 92;
   const cellW = 46;
   const cellH = 38;
+  const activeSweep = Math.floor(phase * 6.5) % 20;
+
   for (let row = 0; row < 4; row++) {
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
     ctx.lineWidth = 1;
@@ -288,19 +292,19 @@ function drawCadenceAcoustics(ctx: CanvasRenderingContext2D, w: number, h: numbe
     for (let col = 0; col < 5; col++) {
       const kx = startX + col * 56;
       const ky = startY + row * 48;
-      const active = (row === 1 && col === 2) || (row === 2 && col === 3);
-      ctx.fillStyle = active ? 'rgba(56, 189, 248, 0.25)' : 'rgba(8, 22, 18, 0.88)';
+      const idx = row * 5 + col;
+      const active = idx === activeSweep || (row === 1 && col === 2);
+      ctx.fillStyle = active ? 'rgba(56, 189, 248, 0.28)' : 'rgba(8, 22, 18, 0.88)';
       ctx.strokeStyle = active ? '#38bdf8' : 'rgba(165, 235, 210, 0.55)';
       ctx.lineWidth = active ? 2 : 1.2;
       ctx.fillRect(kx, ky, cellW, cellH);
       ctx.strokeRect(kx, ky, cellW, cellH);
       ctx.fillStyle = active ? '#e0f2fe' : '#9ab0a4';
-      ctx.font = '500 10px "JetBrains Mono", monospace';
+      ctx.font = '500 10px "IBM Plex Mono", monospace';
       ctx.fillText(`K${row}${col}`, kx + 10, ky + 23);
     }
   }
 
-  // Force-travel actuation curve (right)
   const gx = 356;
   const gy = 96;
   const gw = 240;
@@ -320,7 +324,6 @@ function drawCadenceAcoustics(ctx: CanvasRenderingContext2D, w: number, h: numbe
   ctx.lineTo(gx + gw - 14, gy + 24);
   ctx.stroke();
 
-  // Actuation marker
   ctx.setLineDash([4, 4]);
   ctx.strokeStyle = '#1FB885';
   ctx.beginPath();
@@ -330,24 +333,26 @@ function drawCadenceAcoustics(ctx: CanvasRenderingContext2D, w: number, h: numbe
   ctx.setLineDash([]);
 
   ctx.fillStyle = '#38bdf8';
-  ctx.font = '600 12px "JetBrains Mono", monospace';
+  ctx.font = '600 12px "IBM Plex Mono", monospace';
   ctx.fillText('TACTILE BUMP @ 2.0MM / 62G', gx + 14, gy + 24);
 
-  // Bottom Web Audio impulse waveform
+  // Live animated Web Audio thock impulse waveform
   ctx.strokeStyle = '#1FB885';
-  ctx.lineWidth = 1.8;
+  ctx.lineWidth = 2.0;
   ctx.beginPath();
+  const pulseShift = (phase * 1.8) % 1;
   for (let x = 48; x < w - 48; x += 4) {
     const u = (x - 48) / (w - 96);
-    const env = Math.exp(-u * 6.5) * Math.sin(u * 95.0);
-    const y = 365 + env * 48;
+    const localU = (u - pulseShift + 1.0) % 1.0;
+    const env = Math.exp(-localU * 7.5) * Math.sin(localU * 95.0);
+    const y = 365 + env * 46;
     if (x === 48) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
   ctx.stroke();
 
   ctx.fillStyle = '#d8f3ea';
-  ctx.font = '400 12px "JetBrains Mono", monospace';
+  ctx.font = '400 12px "IBM Plex Mono", monospace';
   ctx.fillText('BIQUAD RESONANT CLICK // 1.2MS LATENCY // RGB PWM BUS', 48, h - 42);
 }
 
@@ -358,7 +363,6 @@ function drawKinemaGlobe(ctx: CanvasRenderingContext2D, w: number, h: number) {
   const cy = 248;
   const rad = 118;
 
-  // Outer globe circle & latitude/longitude wireframe arcs
   ctx.strokeStyle = '#f59e0b';
   ctx.lineWidth = 2.2;
   ctx.beginPath();
@@ -379,7 +383,6 @@ function drawKinemaGlobe(ctx: CanvasRenderingContext2D, w: number, h: number) {
     ctx.stroke();
   }
 
-  // Great-circle flight/screening arc & city pins
   ctx.strokeStyle = '#1FB885';
   ctx.lineWidth = 2.2;
   ctx.beginPath();
@@ -395,11 +398,10 @@ function drawKinemaGlobe(ctx: CanvasRenderingContext2D, w: number, h: number) {
     ctx.beginPath();
     ctx.arc(px, py, 4.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.font = '500 11px "JetBrains Mono", monospace';
+    ctx.font = '500 11px "IBM Plex Mono", monospace';
     ctx.fillText(lbl, px + 8, py + 4);
   }
 
-  // Right metadata & quaternion slerp pipeline
   const specs = [
     { y: 108, k: 'PROJECTION', v: 'Spherical Mercator -> R3' },
     { y: 178, k: 'TMDB INDEX', v: 'GraphQL Festival Graph' },
@@ -412,19 +414,19 @@ function drawKinemaGlobe(ctx: CanvasRenderingContext2D, w: number, h: number) {
     ctx.strokeRect(354, s.y, 240, 52);
     ctx.fillRect(354, s.y, 240, 52);
     ctx.fillStyle = '#f59e0b';
-    ctx.font = '600 12px "JetBrains Mono", monospace';
+    ctx.font = '600 12px "IBM Plex Mono", monospace';
     ctx.fillText(s.k, 368, s.y + 21);
     ctx.fillStyle = '#d8f3ea';
-    ctx.font = '400 11px "JetBrains Mono", monospace';
+    ctx.font = '400 11px "IBM Plex Mono", monospace';
     ctx.fillText(s.v, 368, s.y + 40);
   });
 
   ctx.fillStyle = '#fef3c7';
-  ctx.font = '400 12px "JetBrains Mono", monospace';
+  ctx.font = '400 12px "IBM Plex Mono", monospace';
   ctx.fillText('vec3 p = R * vec3(cos(lat)*cos(lon), sin(lat), cos(lat)*sin(lon));', 48, h - 42);
 }
 
-function drawVoxaTtsGraph(ctx: CanvasRenderingContext2D, w: number, h: number) {
+function drawVoxaTtsGraph(ctx: CanvasRenderingContext2D, w: number, h: number, phase = 0) {
   drawBlueprintGrid(ctx, w, h, 'VOXA // KOKORO TTS STREAM GRAPH', 'ONNX-WASM');
 
   const stages = [
@@ -441,10 +443,10 @@ function drawVoxaTtsGraph(ctx: CanvasRenderingContext2D, w: number, h: number) {
     ctx.fillRect(s.x, 108, 122, 72);
     ctx.strokeRect(s.x, 108, 122, 72);
     ctx.fillStyle = '#f4f8f5';
-    ctx.font = '600 12px "JetBrains Mono", monospace';
+    ctx.font = '600 12px "IBM Plex Mono", monospace';
     ctx.fillText(s.title, s.x + 12, 136);
     ctx.fillStyle = idx === 2 ? '#f9a8d4' : '#9ab0a4';
-    ctx.font = '400 11px "JetBrains Mono", monospace';
+    ctx.font = '400 11px "IBM Plex Mono", monospace';
     ctx.fillText(s.sub, s.x + 12, 158);
 
     if (idx < stages.length - 1) {
@@ -457,13 +459,14 @@ function drawVoxaTtsGraph(ctx: CanvasRenderingContext2D, w: number, h: number) {
     }
   });
 
-  // Spectrogram frequency bars
+  // Live animated spectrogram frequency bars
   const barCount = 34;
   for (let i = 0; i < barCount; i++) {
     const bx = 46 + i * 16;
-    const mag = 36 + Math.abs(Math.sin(i * 0.42) * Math.cos(i * 0.19)) * 124;
+    const anim = Math.abs(Math.sin(i * 0.42 + phase * 3.8) * Math.cos(i * 0.19 - phase * 2.1));
+    const mag = 28 + anim * 128;
     const by = 382 - mag;
-    ctx.fillStyle = i % 5 === 0 ? '#ec4899' : i % 3 === 0 ? '#1FB885' : 'rgba(165, 235, 210, 0.52)';
+    ctx.fillStyle = i % 5 === 0 ? '#ec4899' : i % 3 === 0 ? '#1FB885' : 'rgba(165, 235, 210, 0.56)';
     ctx.fillRect(bx, by, 10, mag);
   }
 
@@ -472,81 +475,81 @@ function drawVoxaTtsGraph(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.strokeRect(42, 226, w - 84, 166);
 
   ctx.fillStyle = '#fbcfe8';
-  ctx.font = '400 12px "JetBrains Mono", monospace';
+  ctx.font = '400 12px "IBM Plex Mono", monospace';
   ctx.fillText('ZERO API LATENCY // OPFS AUDIO CACHE // STREAMING RINGBUFFER', 48, h - 42);
 }
 
-function drawUnilensMatrix(ctx: CanvasRenderingContext2D, w: number, h: number) {
-  drawBlueprintGrid(ctx, w, h, 'UNILENS // ACCREDITATION ENGINE', 'UGC-DEB v3');
+function drawScreenStudioPipeline(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  drawBlueprintGrid(ctx, w, h, 'SCREENSTUDIO // DXGI + WASAPI', '.NET 10');
 
-  // Faceted decision tree nodes on left
-  const tree = [
-    { x: 52, y: 112, label: 'QUERY: BCA / MCA' },
-    { x: 76, y: 190, label: 'FILTER: NAAC A++' },
-    { x: 76, y: 266, label: 'FILTER: UGC-ENTITLED' },
-    { x: 76, y: 342, label: 'SORT: ROI / SEMESTER' },
+  const stages = [
+    { x: 46, y: 108, w: 162, title: 'DXGI DUPLICATE', sub: 'Zero-Copy D3D11', accent: '#1FB885' },
+    { x: 238, y: 108, w: 162, title: 'WASAPI STREAM', sub: 'Dual Loopback + Mic', accent: '#38bdf8' },
+    { x: 430, y: 108, w: 162, title: 'INPUT HOOKS', sub: 'Cursor + Click Track', accent: '#ffe082' },
+    { x: 112, y: 244, w: 196, title: 'SKIASHARP PREVIEW', sub: 'Non-Destructive Timeline', accent: '#1FB885' },
+    { x: 342, y: 244, w: 204, title: 'FFMPEG NVENC', sub: 'Shared Export Pipeline', accent: '#e8832a' },
   ];
-  ctx.strokeStyle = '#14b8a6';
+
+  stages.forEach((s) => {
+    ctx.fillStyle = 'rgba(8, 22, 18, 0.9)';
+    ctx.strokeStyle = s.accent;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(s.x, s.y, s.w, 68);
+    ctx.strokeRect(s.x, s.y, s.w, 68);
+    ctx.fillStyle = '#f4f8f5';
+    ctx.font = '600 12px "IBM Plex Mono", monospace';
+    ctx.fillText(s.title, s.x + 12, s.y + 28);
+    ctx.fillStyle = '#9ab0a4';
+    ctx.font = '400 11px "IBM Plex Mono", monospace';
+    ctx.fillText(s.sub, s.x + 12, s.y + 49);
+  });
+
+  // Pipeline flow bus
+  ctx.strokeStyle = '#1FB885';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(64, 148);
-  ctx.lineTo(64, 360);
+  ctx.moveTo(127, 176);
+  ctx.lineTo(127, 210);
+  ctx.lineTo(511, 210);
+  ctx.lineTo(511, 176);
+  ctx.moveTo(319, 176);
+  ctx.lineTo(319, 210);
+  ctx.moveTo(210, 210);
+  ctx.lineTo(210, 244);
+  ctx.moveTo(308, 278);
+  ctx.lineTo(342, 278);
   ctx.stroke();
 
-  tree.forEach((n, idx) => {
-    ctx.fillStyle = 'rgba(8, 24, 22, 0.9)';
-    ctx.strokeStyle = idx === 0 ? '#1FB885' : '#14b8a6';
-    ctx.lineWidth = 1.6;
-    ctx.fillRect(n.x, n.y, 195, 42);
-    ctx.strokeRect(n.x, n.y, 195, 42);
-    if (idx > 0) {
-      ctx.beginPath();
-      ctx.moveTo(64, n.y + 21);
-      ctx.lineTo(n.x, n.y + 21);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#f4f8f5';
-    ctx.font = '600 11px "JetBrains Mono", monospace';
-    ctx.fillText(n.label, n.x + 12, n.y + 26);
-  });
-
-  // Comparison score matrix grid (right)
-  const mx = 304;
-  const my = 112;
-  const cols = ['NAAC', 'UGC', 'FEES', 'LMS'];
-  ctx.font = '600 11px "JetBrains Mono", monospace';
-  cols.forEach((c, ci) => {
-    ctx.fillStyle = '#5eead4';
-    ctx.fillText(c, mx + 22 + ci * 68, my - 10);
-  });
-
-  for (let r = 0; r < 5; r++) {
-    for (let c = 0; c < 4; c++) {
-      const cx = mx + c * 68;
-      const cy = my + r * 54;
-      const score = ((r * 3 + c * 5) % 9) + 1;
-      ctx.fillStyle = score >= 7 ? 'rgba(20, 184, 166, 0.26)' : 'rgba(8, 22, 18, 0.85)';
-      ctx.strokeStyle = score >= 7 ? '#14b8a6' : 'rgba(165, 235, 210, 0.4)';
-      ctx.lineWidth = 1.4;
-      ctx.fillRect(cx, cy, 58, 42);
-      ctx.strokeRect(cx, cy, 58, 42);
-      ctx.fillStyle = score >= 7 ? '#99f6e4' : '#9ab0a4';
-      ctx.fillText(`0.${score}`, cx + 16, cy + 25);
-    }
+  // Timeline scrub strip at bottom
+  ctx.fillStyle = 'rgba(31, 184, 133, 0.14)';
+  ctx.fillRect(46, 352, w - 92, 46);
+  ctx.strokeStyle = 'rgba(31, 184, 133, 0.55)';
+  ctx.strokeRect(46, 352, w - 92, 46);
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#1FB885' : '#e8832a';
+    ctx.fillRect(62 + i * 86, 364, 68, 22);
   }
 
-  ctx.fillStyle = '#99f6e4';
-  ctx.font = '400 12px "JetBrains Mono", monospace';
-  ctx.fillText('STATIC EDGE JSON // < 12KB PAYLOAD // 100% ACCREDITED INDEX', 48, h - 42);
+  ctx.fillStyle = '#d8f3ea';
+  ctx.font = '400 12px "IBM Plex Mono", monospace';
+  ctx.fillText('WINUI 3 // LOCKED 60FPS CAPTURE // ZERO TEMP FRAME SPILLS', 48, h - 42);
+}
+
+interface AnimatedSlot {
+  tex: THREE.CanvasTexture;
+  ctx: CanvasRenderingContext2D;
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number, phase: number) => void;
+  lastUpdate: number;
 }
 
 /**
- * Generates 8 distinct procedural engineering schematic CanvasTextures for Stage 3 burn plates.
+ * Generates 8 distinct procedural engineering schematic CanvasTextures for Stage 3 burn plates,
+ * with 3 live animated canvases updated round-robin at ~15fps per canvas.
  */
 export function createBlueprintTextures(renderer: THREE.WebGLRenderer): BlueprintTextureBundle {
   const width = 640;
   const height = 480;
-  const painters = [
+  const painters: Array<(ctx: CanvasRenderingContext2D, w: number, h: number, phase?: number) => void> = [
     drawSqlGraph,
     drawGlslOptics,
     drawRustSmtc,
@@ -554,17 +557,24 @@ export function createBlueprintTextures(renderer: THREE.WebGLRenderer): Blueprin
     drawCadenceAcoustics,
     drawKinemaGlobe,
     drawVoxaTtsGraph,
-    drawUnilensMatrix,
+    drawScreenStudioPipeline,
   ];
   const textures: THREE.CanvasTexture[] = [];
+  const animatedIndices = new Map<number, (ctx: CanvasRenderingContext2D, w: number, h: number, phase: number) => void>([
+    [3, drawSarvBatchPipeline],
+    [4, drawCadenceAcoustics],
+    [6, drawVoxaTtsGraph],
+  ]);
+  const animatedSlots: AnimatedSlot[] = [];
 
-  for (const paint of painters) {
+  for (let i = 0; i < painters.length; i++) {
+    const paint = painters[i];
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      paint(ctx, width, height);
+      paint(ctx, width, height, 0);
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -572,10 +582,37 @@ export function createBlueprintTextures(renderer: THREE.WebGLRenderer): Blueprin
     tex.needsUpdate = true;
     renderer.initTexture(tex);
     textures.push(tex);
+
+    const animDraw = animatedIndices.get(i);
+    if (animDraw && ctx) {
+      animatedSlots.push({
+        tex,
+        ctx,
+        draw: animDraw,
+        lastUpdate: -animatedSlots.length * 0.022,
+      });
+    }
   }
+
+  let rrCursor = 0;
+  const frameInterval = 1 / 15; // ~15fps per live canvas
 
   return {
     textures,
+    updateAnimated: (elapsed: number) => {
+      if (animatedSlots.length === 0) return;
+      for (let step = 0; step < animatedSlots.length; step++) {
+        const idx = (rrCursor + step) % animatedSlots.length;
+        const slot = animatedSlots[idx];
+        if (elapsed - slot.lastUpdate >= frameInterval) {
+          slot.lastUpdate = elapsed;
+          slot.draw(slot.ctx, width, height, elapsed);
+          slot.tex.needsUpdate = true;
+          rrCursor = (idx + 1) % animatedSlots.length;
+          break; // Staggered: at most 1 canvas upload per frame
+        }
+      }
+    },
     dispose: () => {
       for (const tex of textures) {
         tex.dispose();

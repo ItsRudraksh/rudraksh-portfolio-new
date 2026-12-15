@@ -5,6 +5,7 @@ import burnFrag from '../shaders/burn.frag.glsl';
 import type { AssetVault } from './AssetVault';
 import { createBlueprintTextures, type BlueprintTextureBundle } from './BlueprintTextures';
 import { HandRigController } from './HandRigController';
+import { applyHandXRayToStandardMaterial, type XRaySharedUniforms } from './HandXRayMaterial';
 
 function createFallbackNoiseLut(): THREE.DataTexture {
   const size = 64;
@@ -36,22 +37,24 @@ interface PlateSpec {
   texIndex: number;
 }
 
+// Tightly grouped middle-band orbital arc (x within [-1.85, 1.85]) leaving generous
+// breathing room for top-left & bottom-right editorial typography across all viewports.
 const PLATE_SPECS: PlateSpec[] = [
-  { pos: [-2.18, 0.78, 0.35], rot: [0.16, 0.38, -0.14], scale: 0.9, burnOffset: -0.04, seed: 0.11, texIndex: 0 },
-  { pos: [2.48, 1.05, 0.15], rot: [0.14, -0.42, 0.12], scale: 0.98, burnOffset: 0.02, seed: 0.27, texIndex: 1 },
-  { pos: [-1.52, -0.04, 0.88], rot: [-0.14, 0.32, 0.14], scale: 0.88, burnOffset: 0.04, seed: 0.43, texIndex: 2 },
-  { pos: [2.15, -0.68, 0.85], rot: [-0.18, -0.36, -0.15], scale: 0.94, burnOffset: -0.02, seed: 0.59, texIndex: 3 },
-  { pos: [0.05, 1.54, -1.2], rot: [0.24, 0.06, -0.06], scale: 1.04, burnOffset: 0.01, seed: 0.71, texIndex: 4 },
-  { pos: [-3.45, 0.52, -1.75], rot: [0.08, 0.54, 0.09], scale: 1.08, burnOffset: -0.05, seed: 0.83, texIndex: 5 },
-  { pos: [3.48, 0.08, -1.85], rot: [0.1, -0.54, -0.08], scale: 1.12, burnOffset: 0.05, seed: 0.94, texIndex: 6 },
-  { pos: [0.42, -0.78, -1.35], rot: [-0.24, -0.12, 0.06], scale: 0.94, burnOffset: -0.01, seed: 0.37, texIndex: 7 },
+  { pos: [-1.42, 0.38, 0.22], rot: [0.12, 0.34, -0.10], scale: 0.68, burnOffset: -0.04, seed: 0.11, texIndex: 0 },
+  { pos: [1.46, 0.44, 0.12], rot: [0.10, -0.36, 0.08], scale: 0.70, burnOffset: 0.02, seed: 0.27, texIndex: 1 },
+  { pos: [-1.18, -0.22, 0.68], rot: [-0.10, 0.28, 0.10], scale: 0.64, burnOffset: 0.04, seed: 0.43, texIndex: 2 },
+  { pos: [1.26, -0.20, 0.64], rot: [-0.12, -0.32, -0.10], scale: 0.66, burnOffset: -0.02, seed: 0.59, texIndex: 3 },
+  { pos: [0.02, 0.62, -1.18], rot: [0.18, 0.04, -0.04], scale: 0.74, burnOffset: 0.01, seed: 0.71, texIndex: 4 },
+  { pos: [-1.78, 0.10, -1.35], rot: [0.08, 0.44, 0.06], scale: 0.72, burnOffset: -0.05, seed: 0.83, texIndex: 5 },
+  { pos: [1.78, 0.12, -1.42], rot: [0.08, -0.44, -0.06], scale: 0.74, burnOffset: 0.05, seed: 0.94, texIndex: 6 },
+  { pos: [0.08, -0.44, -0.98], rot: [-0.18, -0.08, 0.04], scale: 0.68, burnOffset: -0.01, seed: 0.37, texIndex: 7 },
 ];
 
 /**
  * Stage 3 — The Forge / Blueprint Burn (t: 0.36 -> 0.54)
  * Obsidian chamber where the 17-bone protagonist hand cradles 8 burning
- * architectural plates (OPEN_PALM_UP) lit by molten amber (#E8832A) and
- * 2,500 GPU-instanced rising ember sparks on a pure slow forward Z-glide.
+ * architectural plates (with 3 live 15fps animated schematics) lit by molten
+ * amber (#E8832A) and tier-gated GPU-instanced rising ember sparks.
  */
 export class Stage3BlueprintBurn {
   private readonly scene = new THREE.Scene();
@@ -70,13 +73,21 @@ export class Stage3BlueprintBurn {
   private readonly handPbrMat: THREE.MeshStandardMaterial;
   private handRig: HandRigController | null = null;
 
-  private readonly emberCount = 2500;
+  private readonly emberCount: number;
   private readonly emberGeo: THREE.InstancedBufferGeometry;
   private readonly emberMat: THREE.ShaderMaterial;
 
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointerVec2 = new THREE.Vector2();
+
   public currentBurnProgress = 0.14;
 
-  constructor(renderer: THREE.WebGLRenderer) {
+  constructor(
+    renderer: THREE.WebGLRenderer,
+    tier: 0 | 1,
+    xrayUniforms: XRaySharedUniforms
+  ) {
+    this.emberCount = tier === 0 ? 800 : 2500;
     this.scene.background = new THREE.Color('#060D0B');
 
     this.backdropMat = new THREE.ShaderMaterial({
@@ -126,6 +137,8 @@ export class Stage3BlueprintBurn {
       emissive: new THREE.Color('#421B05'),
       emissiveIntensity: 0.32,
     });
+    applyHandXRayToStandardMaterial(this.handPbrMat, xrayUniforms);
+
     this.handGroup.position.set(0, -1.28, 1.15);
     this.scene.add(this.handGroup);
 
@@ -159,7 +172,7 @@ export class Stage3BlueprintBurn {
       this.plateMaterials.push(mat);
     }
 
-    // 2,500 GPU-instanced rising ember sparks
+    // Tier-gated GPU-instanced rising ember sparks (800 mobile / 2,500 desktop)
     const quadPositions = new Float32Array([
       -0.5, -0.5, 0,
        0.5, -0.5, 0,
@@ -279,7 +292,7 @@ export class Stage3BlueprintBurn {
     embers.frustumCulled = false;
     this.scene.add(embers);
 
-    this.camera.position.set(0, 0, 5.7);
+    this.camera.position.set(0, 0, 6.05);
   }
 
   public attachAssets(vault: AssetVault): void {
@@ -309,6 +322,15 @@ export class Stage3BlueprintBurn {
     this.camera.updateProjectionMatrix();
   }
 
+  public raycastHand(pointerNdcX: number, pointerNdcY: number): boolean {
+    if (!this.handRig) return false;
+    this.handRig.updateSkeletonMatrices();
+    this.pointerVec2.set(pointerNdcX, pointerNdcY);
+    this.raycaster.setFromCamera(this.pointerVec2, this.camera);
+    const hits = this.raycaster.intersectObject(this.handGroup, true);
+    return hits.length > 0;
+  }
+
   public render(
     renderer: THREE.WebGLRenderer,
     outputTarget: THREE.WebGLRenderTarget,
@@ -322,6 +344,8 @@ export class Stage3BlueprintBurn {
     const localT = Math.max(0, Math.min(1, (progress - 0.36) / 0.18));
     const burnBase = 0.14 + localT * 0.68;
     this.currentBurnProgress = burnBase;
+
+    this.blueprintBundle.updateAnimated(elapsed);
 
     this.backdropMat.uniforms.uTime.value = elapsed;
     this.backdropMat.uniforms.uBurnProgress.value = burnBase;
@@ -351,10 +375,10 @@ export class Stage3BlueprintBurn {
     this.emberMat.uniforms.uBurnProgress.value = burnBase;
     this.emberMat.uniforms.uIntensity.value = 0.7 + burnBase * 0.8;
 
-    // Pure slow forward Z-glide
+    // Pure slow forward Z-glide (6.05 -> 5.15)
     this.camera.position.x = pointerNdcX * 0.22;
     this.camera.position.y = pointerNdcY * 0.14;
-    this.camera.position.z = 5.7 - localT * 0.85;
+    this.camera.position.z = 6.05 - localT * 0.9;
     this.camera.lookAt(0, -0.04, 0);
 
     renderer.setRenderTarget(outputTarget);

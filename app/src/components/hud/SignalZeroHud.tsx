@@ -64,6 +64,7 @@ export function SignalZeroHud({
         >
           <HudTopBar
             telemetry={telemetry}
+            skyMode={telemetry.skyMode}
             audioEnabled={audioEnabled}
             onToggleAudio={onToggleAudio}
             onJumpToStage={onJumpToStage}
@@ -75,6 +76,7 @@ export function SignalZeroHud({
               !telemetry.spireOpen &&
               telemetry.selectedProjectId === null
             }
+            stageIndex={telemetry.stageIndex}
             skyMode={telemetry.skyMode}
             onSetSkyMode={(mode) => onSetSkyMode(mode)}
           />
@@ -85,6 +87,7 @@ export function SignalZeroHud({
             meltRatio={telemetry.meltRatio}
             selectedProjectId={telemetry.selectedProjectId}
             spireOpen={telemetry.spireOpen}
+            skyMode={telemetry.skyMode}
             onJumpToProgress={handleJumpToProgress}
           />
 

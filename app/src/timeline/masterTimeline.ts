@@ -137,21 +137,21 @@ export const ANCHOR_COPY_LINES: AnchorCopyLine[] = [
     text: 'Trace to clear the',
     italicWord: 'noise.',
     sub: 'Move across the frost or scroll forward',
-    range: [0.0, 0.075],
+    range: [0.0, 0.064],
   },
   // Beat 02: The Reach
   {
     zone: 'top-left',
     eyebrow: '01 · THE PREMISE',
     text: 'Most software stops',
-    range: [0.075, 0.158],
+    range: [0.068, 0.172],
   },
   {
     zone: 'bottom-right',
     text: 'at the',
     italicWord: 'demo.',
     sub: 'Rudraksh Kapoor · Full-Stack & 3D Systems',
-    range: [0.085, 0.16],
+    range: [0.078, 0.174],
   },
   // Beat 03: The Fracture (Crimson Void)
   {
@@ -160,7 +160,7 @@ export const ANCHOR_COPY_LINES: AnchorCopyLine[] = [
     text: 'Latency breaks',
     italicWord: 'trust.',
     sub: 'Voice AI · 25% faster pipelines · Waterr AI',
-    range: [0.168, 0.275],
+    range: [0.178, 0.275],
   },
   {
     zone: 'right-mid',
@@ -168,7 +168,7 @@ export const ANCHOR_COPY_LINES: AnchorCopyLine[] = [
     text: 'Rust desktops.',
     italicWord: 'Zero bloat.',
     sub: 'Tauri · WebGL2 · Real-time audio engines',
-    range: [0.245, 0.355],
+    range: [0.255, 0.355],
   },
   // Beat 04: The Forge (Blueprint Burn)
   {

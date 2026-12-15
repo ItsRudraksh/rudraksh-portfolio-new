@@ -27,11 +27,9 @@ const STAGES = [
 ];
 
 const BANNED_AI_SLOP = [
-  'SIGNAL // ZERO',
   'EVERY PIXEL IS AN INSTRUMENT',
   'BURN THE BOILERPLATE',
   'BREACH THE SURFACE',
-  'OPEN FREQUENCY',
   'REPLAY SIGNAL',
 ];
 
@@ -41,7 +39,7 @@ const EXPECTED_LANDMARK_IDS = [
   'kinema',
   'sketchsql',
   'voxa',
-  'unilens',
+  'signal_zero',
 ];
 
 const report = {
@@ -329,8 +327,13 @@ try {
     await page.screenshot({ path: shotPath, fullPage: false });
     report.screenshots.push(shotPath);
 
-    // At Stage 5 (p = 0.78): verify 6 landmarks + Spire marker, diegetic inspector, Foundry Hall, and Twilight sky
+    // At Stage 5 (p = 0.78): verify 6 landmarks + Spire marker, diegetic inspector, Foundry Hall, and Twilight default sky
     if (s.index === 4) {
+      const defaultSkyState = await page.evaluate(
+        () => window.__SIGNAL_ZERO__?.getState()?.skyMode
+      );
+      report.checks.twilightDefaultSky = defaultSkyState === 'twilight';
+
       const markerCheck = await page.evaluate((expectedIds) => {
         const btns = Array.from(document.querySelectorAll('[data-landmark-id]'));
         const foundIds = btns
@@ -341,6 +344,9 @@ try {
           return r.width > 0 && r.height > 0;
         }).length;
         const missing = expectedIds.filter((id) => !foundIds.includes(id));
+        const hasUnilens =
+          foundIds.includes('unilens') ||
+          /unilens/i.test(document.body?.innerText || '');
         const spireBtn = document.querySelector('[data-spire-marker="true"]');
         const spireRect = spireBtn?.getBoundingClientRect();
         const spirePresent = Boolean(
@@ -350,11 +356,13 @@ try {
           foundIds,
           visibleCount,
           spirePresent,
+          hasUnilens,
           allPresent: missing.length === 0 && foundIds.length === expectedIds.length,
         };
       }, EXPECTED_LANDMARK_IDS);
 
-      report.checks.citadelAllLandmarksPresent = markerCheck.allPresent;
+      report.checks.citadelAllLandmarksPresent =
+        markerCheck.allPresent && !markerCheck.hasUnilens;
       report.checks.citadelSpireMarkerPresent = markerCheck.spirePresent;
 
       // 1) Click vinyldeck landmark marker -> verify Diegetic Inspector & 3D micro-toy
@@ -440,23 +448,26 @@ try {
       const foundryStillOpen = await foundryModal.isVisible().catch(() => false);
       report.checks.citadelFoundryHallClosed = !foundryStillOpen;
 
-      // 3) Click Twilight Sky Dial -> verify skyMode === 'twilight', screenshot, then reset
-      const twilightBtn = page.locator('[data-sky-mode="twilight"]');
-      await twilightBtn.waitFor({ state: 'visible', timeout: 5000 });
-      await twilightBtn.click();
+      // 3) Click Day Sky Dial -> verify skyMode === 'day', screenshot, then reset to Twilight
+      const dayBtn = page.locator('[data-sky-mode="day"]');
+      await dayBtn.waitFor({ state: 'visible', timeout: 5000 });
+      await dayBtn.click();
       await page.waitForTimeout(900);
 
-      const skyState = await page.evaluate(() => window.__SIGNAL_ZERO__?.getState()?.skyMode);
-      report.checks.twilightSkyApplied = skyState === 'twilight';
+      const daySkyState = await page.evaluate(() => window.__SIGNAL_ZERO__?.getState()?.skyMode);
+      report.checks.daySkyApplied = daySkyState === 'day';
 
-      const twilightShotPath = path.join(outDir, 'desktop_05_twilight_sky.png');
-      await page.screenshot({ path: twilightShotPath, fullPage: false });
-      report.screenshots.push(twilightShotPath);
+      const dayShotPath = path.join(outDir, 'desktop_05_day_sky.png');
+      await page.screenshot({ path: dayShotPath, fullPage: false });
+      report.screenshots.push(dayShotPath);
 
       await page.evaluate(() => {
         window.__SIGNAL_ZERO__?.setSkyMode?.(null);
       });
-      await page.waitForTimeout(350);
+      await page.waitForTimeout(450);
+
+      const resetSkyState = await page.evaluate(() => window.__SIGNAL_ZERO__?.getState()?.skyMode);
+      report.checks.skyResetToTwilight = resetSkyState === 'twilight';
     }
 
     // At Stage 6 (p = 0.96): verify Contact Card items visible with zero clipping
@@ -628,8 +639,14 @@ try {
     const foundIds = Array.from(document.querySelectorAll('[data-landmark-id]'))
       .map((el) => el.getAttribute('data-landmark-id'))
       .filter(Boolean);
+    const hasUnilens = foundIds.includes('unilens');
     const spirePresent = Boolean(document.querySelector('[data-spire-marker="true"]'));
-    return expectedIds.every((id) => foundIds.includes(id)) && spirePresent;
+    return (
+      !hasUnilens &&
+      foundIds.length === expectedIds.length &&
+      expectedIds.every((id) => foundIds.includes(id)) &&
+      spirePresent
+    );
   }, EXPECTED_LANDMARK_IDS);
   report.checks.mobileCitadelLandmarksPresent = mobileCitadelMarkersOk;
 

@@ -10,6 +10,12 @@ import type {
 import oceanVert from '../shaders/ocean.vert.glsl';
 import oceanFrag from '../shaders/ocean.frag.glsl';
 import type { AssetVault } from './AssetVault';
+import { HandRigController } from './HandRigController';
+import {
+  applyCitadelXRayToMaterial,
+  attachBarycentricAttribute,
+  type XRaySharedUniforms,
+} from './HandXRayMaterial';
 
 const PROJECTS_DATA = projectsJson as ProjectsDataset;
 
@@ -122,20 +128,20 @@ const SKY_PRESETS: Record<SkyMode, SkyPreset> = {
     envIntensity: 1.05,
   },
   twilight: {
-    sky: new THREE.Color('#18233C'),
+    sky: new THREE.Color('#121B30'),
     fogDensity: 0.0135,
-    sunColor: new THREE.Color('#8EA8FF'),
-    sunIntensity: 1.25,
-    sunPos: new THREE.Vector3(-12, 11, -14),
-    hemiSky: new THREE.Color('#445C8F'),
-    hemiGround: new THREE.Color('#0E1B24'),
+    sunColor: new THREE.Color('#9AB6FF'),
+    sunIntensity: 1.12,
+    sunPos: new THREE.Vector3(-12, 12, -14),
+    hemiSky: new THREE.Color('#2B4270'),
+    hemiGround: new THREE.Color('#081216'),
     fillColor: new THREE.Color('#1FB885'),
-    fillIntensity: 0.65,
-    shallowColor: new THREE.Color('#127A7D'),
-    deepColor: new THREE.Color('#082133'),
+    fillIntensity: 0.78,
+    shallowColor: new THREE.Color('#148B80'),
+    deepColor: new THREE.Color('#071F30'),
     goldenHour: 0.15,
     envRotY: 2.35,
-    envIntensity: 0.62,
+    envIntensity: 0.46,
   },
 };
 
@@ -145,36 +151,53 @@ export type CitadelPickTarget =
   | null;
 
 /**
- * Stage 5 & 6 — The Architect's Citadel & Open Frequency (t: 0.66 -> 1.00)
- * Sunlit turquoise ocean + interactive water ripples + 4-mode sky controller +
- * bobbing boats & orbiting gliders + 6 interactive project pavilions + Foundry Hall spire interior.
+ * Stage 5 & 6 — Dark-Architectural Citadel, Submerged Colossus Hand,
+ * 8-Slot Interfering Voronoi Ocean & Open Frequency (t: 0.68 -> 1.00).
  */
 export class Stage5CitadelWorld {
+  private readonly tier: 0 | 1;
+  private readonly xrayUniforms: XRaySharedUniforms;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.15, 220);
 
-  private readonly scratchSky = new THREE.Color('#DCECF5');
-  private readonly targetSky = new THREE.Color('#DCECF5');
-  private readonly targetSunColor = new THREE.Color('#FFF6E5');
-  private readonly targetSunPos = new THREE.Vector3(14, 22, 12);
-  private readonly targetHemiSky = new THREE.Color('#EAF6FF');
-  private readonly targetHemiGround = new THREE.Color('#224E4B');
-  private readonly targetFillColor = new THREE.Color('#88E8D8');
-  private readonly targetShallowColor = new THREE.Color('#20CBB8');
-  private readonly targetDeepColor = new THREE.Color('#0E5E6F');
-  private currGoldenHour = 0;
+  private readonly scratchSky = new THREE.Color('#151F38');
+  private readonly targetSky = new THREE.Color('#151F38');
+  private readonly targetSunColor = new THREE.Color('#9AB6FF');
+  private readonly warmTwilightSun = new THREE.Color('#E8B696');
+  private readonly targetSunPos = new THREE.Vector3(-12, 12, -14);
+  private readonly targetHemiSky = new THREE.Color('#3F5C98');
+  private readonly targetHemiGround = new THREE.Color('#0B171D');
+  private readonly targetFillColor = new THREE.Color('#1FB885');
+  private readonly targetShallowColor = new THREE.Color('#148B80');
+  private readonly targetDeepColor = new THREE.Color('#071F30');
+  private currGoldenHour = 0.15;
 
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
   private readonly spireInteriorLight: THREE.PointLight;
 
-  private readonly oceanGeo = new THREE.PlaneGeometry(180, 180, 64, 64);
+  private readonly seafloorGeo = new THREE.PlaneGeometry(180, 180);
+  private readonly seafloorMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#03090B'),
+    depthWrite: true,
+  });
+
+  private readonly oceanGeo = new THREE.PlaneGeometry(180, 180, 40, 40);
   private readonly oceanMat: THREE.ShaderMaterial;
   private readonly oceanPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.45);
   private readonly oceanRaycaster = new THREE.Raycaster();
   private readonly scratchOceanHit = new THREE.Vector3();
-  private rippleElapsed = -1;
+  private readonly maxRipples: number;
+  private readonly rippleBuffer: THREE.Vector4[];
+  private rippleRingIdx = 0;
+  private lastElapsed = 0;
+
+  private readonly submergedHandGroup = new THREE.Group();
+  private submergedHandRig: HandRigController | null = null;
+  private submergedHandMat: THREE.MeshStandardMaterial | null = null;
+  private submergedSwayImpulse = 0;
+  private readonly submergedRippleDir = new THREE.Vector2(0, 1);
 
   private readonly islandRoot = new THREE.Group();
   private fallbackIslandGroup: THREE.Group | null = null;
@@ -203,17 +226,17 @@ export class Stage5CitadelWorld {
   private readonly foliageMesh: THREE.InstancedMesh;
   private readonly foliageGeo = new THREE.IcosahedronGeometry(0.28, 1);
   private readonly foliageMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#2E8B57'),
-    roughness: 0.78,
-    metalness: 0.02,
+    color: new THREE.Color('#134A36'),
+    roughness: 0.72,
+    metalness: 0.05,
   });
 
   private readonly cloudCount = 36;
   private readonly cloudGeo = new THREE.SphereGeometry(1.0, 12, 10);
   private readonly cloudMat = new THREE.MeshLambertMaterial({
-    color: new THREE.Color('#FFFFFF'),
+    color: new THREE.Color('#9AB6D8'),
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.28,
     depthWrite: false,
   });
   private readonly cloudInstanced: THREE.InstancedMesh;
@@ -236,6 +259,7 @@ export class Stage5CitadelWorld {
   private readonly currLookAt = new THREE.Vector3(0, 0.6, 0);
   private readonly scratchProj = new THREE.Vector3();
   private readonly scratchBox = new THREE.Box3();
+  private readonly scratchUnionBox = new THREE.Box3();
   private readonly scratchCenter = new THREE.Vector3();
   private readonly scratchSize = new THREE.Vector3();
 
@@ -245,18 +269,23 @@ export class Stage5CitadelWorld {
   public selectedProjectId: string | null = null;
   public spireOpen = false;
   public skyModeOverride: SkyMode | null = null;
-  public currentSkyMode: SkyMode = 'day';
+  public currentSkyMode: SkyMode = 'twilight';
 
-  constructor() {
-    this.scene.background = SKY_PRESETS.day.sky.clone();
-    this.scene.fog = new THREE.FogExp2('#DCECF5', 0.0105);
+  constructor(tier: 0 | 1, xrayUniforms: XRaySharedUniforms) {
+    this.tier = tier;
+    this.xrayUniforms = xrayUniforms;
+    this.maxRipples = tier === 0 ? 4 : 8;
+    this.rippleBuffer = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -100, 0));
 
-    this.hemiLight = new THREE.HemisphereLight(0xeaf6ff, 0x224e4b, 0.55);
+    this.scene.background = SKY_PRESETS.twilight.sky.clone();
+    this.scene.fog = new THREE.FogExp2('#151F38', SKY_PRESETS.twilight.fogDensity);
+
+    this.hemiLight = new THREE.HemisphereLight(0x3f5c98, 0x0b171d, 0.62);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff6e5, 2.1);
-    this.sunLight.position.set(14, 22, 12);
-    this.sunLight.castShadow = true;
+    this.sunLight = new THREE.DirectionalLight(0x9ab6ff, 1.42);
+    this.sunLight.position.set(-12, 12, -14);
+    this.sunLight.castShadow = tier === 1;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 55;
@@ -268,7 +297,7 @@ export class Stage5CitadelWorld {
     this.sunLight.shadow.normalBias = 0.02;
     this.scene.add(this.sunLight);
 
-    this.fillLight = new THREE.DirectionalLight(0x88e8d8, 0.42);
+    this.fillLight = new THREE.DirectionalLight(0x1fb885, 0.72);
     this.fillLight.position.set(-12, 9, -10);
     this.scene.add(this.fillLight);
 
@@ -277,17 +306,33 @@ export class Stage5CitadelWorld {
     this.spireInteriorLight.position.set(0, 1.9, -0.15);
     this.scene.add(this.spireInteriorLight);
 
-    // Sunlit turquoise ocean with interactive ripple uniforms
+    // Dark abyss seafloor below the translucent lagoon & submerged colossus hand
+    const seafloorMesh = new THREE.Mesh(this.seafloorGeo, this.seafloorMat);
+    seafloorMesh.rotation.x = -Math.PI / 2;
+    seafloorMesh.position.y = -8.5;
+    seafloorMesh.renderOrder = 0;
+    this.scene.add(seafloorMesh);
+
+    // Submerged Colossus Hand container (renderOrder 1, cradled flat below island at y = -3.8)
+    this.submergedHandGroup.position.set(0.0, -3.8, 0.25);
+    this.submergedHandGroup.rotation.set(-Math.PI * 0.5, 2.35, 0.06);
+    this.scene.add(this.submergedHandGroup);
+
+    // Translucent 8-slot interfering Voronoi lagoon ocean (renderOrder 2)
     this.oceanMat = new THREE.ShaderMaterial({
       toneMapped: false,
+      transparent: true,
+      depthWrite: false,
       uniforms: {
         uTime: { value: 0 },
-        uShallowColor: { value: new THREE.Color('#20CBB8') },
-        uDeepColor: { value: new THREE.Color('#0E5E6F') },
-        uSkyColor: { value: new THREE.Color('#DCECF5') },
-        uGoldenHour: { value: 0 },
-        uRippleOrigin: { value: new THREE.Vector2(0, 0) },
-        uRippleTime: { value: -1 },
+        uShallowColor: { value: new THREE.Color('#148B80') },
+        uDeepColor: { value: new THREE.Color('#071F30') },
+        uSkyColor: { value: new THREE.Color('#151F38') },
+        uGoldenHour: { value: 0.15 },
+        uRipples: { value: this.rippleBuffer },
+        uMaxRipples: { value: this.maxRipples },
+        uHasActiveRipples: { value: 0 },
+        tNoiseLut: { value: xrayUniforms.tNoiseLut.value },
       },
       vertexShader: oceanVert,
       fragmentShader: oceanFrag,
@@ -295,6 +340,7 @@ export class Stage5CitadelWorld {
     const oceanMesh = new THREE.Mesh(this.oceanGeo, this.oceanMat);
     oceanMesh.rotation.x = -Math.PI / 2;
     oceanMesh.position.y = -0.45;
+    oceanMesh.renderOrder = 2;
     this.scene.add(oceanMesh);
 
     // Subtle radial terrace detail blending world_citadel_baseline.webp onto plaza
@@ -335,7 +381,7 @@ export class Stage5CitadelWorld {
 
     this.fallbackPlazaGroup = new THREE.Group();
 
-    // Grounded contact shadow plane (shown once citadel_contact_shadow.webp is loaded)
+    // Grounded contact shadow plane
     this.contactShadowMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -348,6 +394,7 @@ export class Stage5CitadelWorld {
     this.contactShadowPlane = new THREE.Mesh(this.contactShadowGeo, this.contactShadowMat);
     this.contactShadowPlane.rotation.x = -Math.PI / 2;
     this.contactShadowPlane.position.y = -0.43;
+    this.contactShadowPlane.scale.set(0.84, 0.84, 1);
     this.contactShadowPlane.visible = false;
     this.islandRoot.add(this.contactShadowPlane);
 
@@ -361,8 +408,8 @@ export class Stage5CitadelWorld {
     // Stylized island foliage (1 instanced draw call — used when GLB is absent)
     const treeCount = 28;
     this.foliageMesh = new THREE.InstancedMesh(this.foliageGeo, this.foliageMat, treeCount);
-    this.foliageMesh.castShadow = true;
-    this.foliageMesh.receiveShadow = true;
+    this.foliageMesh.castShadow = this.tier === 1;
+    this.foliageMesh.receiveShadow = this.tier === 1;
     for (let i = 0; i < treeCount; i++) {
       const a = (i / treeCount) * Math.PI * 2 + 0.14;
       const rad = i % 2 === 0 ? 4.45 : 4.85;
@@ -402,21 +449,19 @@ export class Stage5CitadelWorld {
   }
 
   private buildArchitecturalPlaza(): void {
-    // Sandy beach perimeter rim (fallback when GLB is absent)
     const beachGeo = new THREE.CylinderGeometry(6.15, 6.45, 0.34, 24);
     const beachMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#E8D7B4'),
-      roughness: 0.9,
-      metalness: 0.0,
+      color: new THREE.Color('#13221F'),
+      roughness: 0.78,
+      metalness: 0.12,
     });
     const beach = new THREE.Mesh(beachGeo, beachMat);
     beach.position.y = -0.36;
-    beach.receiveShadow = true;
+    beach.receiveShadow = this.tier === 1;
     this.fallbackPlazaGroup?.add(beach);
     this.decorGeos.push(beachGeo);
     this.decorMats.push(beachMat);
 
-    // Concentric glowing emerald plaza conduits matching storyboard 4
     const conduitMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color('#1FB885'),
       transparent: true,
@@ -442,7 +487,6 @@ export class Stage5CitadelWorld {
   }
 
   private buildFoundryInterior(): void {
-    // Luminous emerald architectural rings visible when flying inside the Central Command Spire
     const ringMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color('#1FB885'),
       transparent: true,
@@ -470,45 +514,49 @@ export class Stage5CitadelWorld {
     const group = new THREE.Group();
 
     const stoneMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#E3E9E5'),
-      roughness: 0.64,
-      metalness: 0.06,
+      color: new THREE.Color('#17211F'),
+      roughness: 0.46,
+      metalness: 0.22,
       side: THREE.DoubleSide,
     });
+    applyCitadelXRayToMaterial(stoneMat, this.xrayUniforms);
+
     const spireMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#10B981'),
+      color: new THREE.Color('#146E52'),
       emissive: new THREE.Color('#1FB885'),
-      emissiveIntensity: 1.65,
-      roughness: 0.16,
+      emissiveIntensity: 1.45,
+      roughness: 0.18,
       metalness: 0.35,
       toneMapped: false,
       side: THREE.DoubleSide,
     });
+    applyCitadelXRayToMaterial(spireMat, this.xrayUniforms);
     this.decorMats.push(stoneMat, spireMat);
 
-    const baseGeo = new THREE.CylinderGeometry(5.6, 5.85, 0.85, 8);
+    const baseGeo = attachBarycentricAttribute(new THREE.CylinderGeometry(5.6, 5.85, 0.85, 8));
     const base = new THREE.Mesh(baseGeo, stoneMat);
     base.position.y = -0.425;
-    base.receiveShadow = true;
-    base.castShadow = true;
+    base.receiveShadow = this.tier === 1;
+    base.castShadow = this.tier === 1;
     group.add(base);
     this.decorGeos.push(baseGeo);
 
-    // Central emerald Command Spire
-    const domeGeo = new THREE.SphereGeometry(1.18, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    const domeGeo = attachBarycentricAttribute(
+      new THREE.SphereGeometry(1.18, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5)
+    );
     const dome = new THREE.Mesh(domeGeo, stoneMat);
     dome.position.y = 0;
-    dome.castShadow = true;
-    dome.receiveShadow = true;
+    dome.castShadow = this.tier === 1;
+    dome.receiveShadow = this.tier === 1;
     dome.userData.spire = true;
     dome.layers.enable(1);
     group.add(dome);
     this.pickables.push(dome);
 
-    const spireGeo = new THREE.CylinderGeometry(0.24, 0.58, 3.35, 8);
+    const spireGeo = attachBarycentricAttribute(new THREE.CylinderGeometry(0.24, 0.58, 3.35, 8));
     const spire = new THREE.Mesh(spireGeo, spireMat);
     spire.position.y = 1.75;
-    spire.castShadow = true;
+    spire.castShadow = this.tier === 1;
     spire.userData.spire = true;
     spire.layers.enable(1);
     group.add(spire);
@@ -531,6 +579,8 @@ export class Stage5CitadelWorld {
         return new THREE.CylinderGeometry(0.45, 0.55, 1.28, 6);
       case 'voxa':
         return new THREE.ConeGeometry(0.56, 1.38, 12);
+      case 'signal_zero':
+        return new THREE.BoxGeometry(0.48, 1.25, 0.24);
       default:
         return new THREE.OctahedronGeometry(0.66, 0);
     }
@@ -545,21 +595,24 @@ export class Stage5CitadelWorld {
       const [px, py, pz] = proj.coordinates;
       const accent = new THREE.Color(proj.accentColor);
 
-      const pavGeo = this.createFallbackPavilionGeo(proj.id);
+      const pavGeo = attachBarycentricAttribute(this.createFallbackPavilionGeo(proj.id));
       const pavMat = new THREE.MeshStandardMaterial({
-        color: accent.clone().lerp(new THREE.Color('#F4F8F5'), 0.42),
+        color: accent.clone().lerp(new THREE.Color('#131E1C'), 0.65),
         emissive: accent.clone(),
         emissiveIntensity: 0.28,
-        roughness: 0.25,
-        metalness: 0.28,
+        roughness: 0.28,
+        metalness: 0.32,
       });
+      pavMat.userData.baseEmissiveIntensity = 0.28;
+      pavMat.userData.isGlowingMat = true;
+      applyCitadelXRayToMaterial(pavMat, this.xrayUniforms);
       this.decorGeos.push(pavGeo);
       this.decorMats.push(pavMat);
 
       const pavMesh = new THREE.Mesh(pavGeo, pavMat);
       pavMesh.position.set(px, py + 0.35, pz);
-      pavMesh.castShadow = true;
-      pavMesh.receiveShadow = true;
+      pavMesh.castShadow = this.tier === 1;
+      pavMesh.receiveShadow = this.tier === 1;
       pavMesh.userData.projectId = proj.id;
       pavMesh.layers.enable(1);
       this.islandRoot.add(pavMesh);
@@ -636,7 +689,11 @@ export class Stage5CitadelWorld {
   public attachAssets(vault: AssetVault): void {
     if (vault.envMaps.dawn) {
       this.scene.environment = vault.envMaps.dawn;
-      this.scene.environmentIntensity = 0.78;
+      this.scene.environmentIntensity = SKY_PRESETS.twilight.envIntensity;
+    }
+
+    if (vault.textures.noiseFbmLut) {
+      this.oceanMat.uniforms.tNoiseLut.value = vault.textures.noiseFbmLut;
     }
 
     if (vault.textures.worldCitadelBaseline) {
@@ -650,44 +707,103 @@ export class Stage5CitadelWorld {
       this.contactShadowPlane.visible = true;
     }
 
+    // Colossal Submerged Hand cradling the island from the ocean floor (y = -3.8)
+    if (vault.models.citadelSubmergedHand && !this.submergedHandRig) {
+      this.submergedHandMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color('#071D18'),
+        emissive: new THREE.Color('#0F6D50'),
+        emissiveIntensity: 0.34,
+        metalness: 0.36,
+        roughness: 0.26,
+        envMapIntensity: 1.2,
+      });
+      this.decorMats.push(this.submergedHandMat);
+      this.submergedHandRig = new HandRigController(
+        vault.models.citadelSubmergedHand,
+        this.submergedHandMat,
+        18.2
+      );
+      this.submergedHandRig.root.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.isMesh) {
+          m.renderOrder = 1;
+          m.castShadow = false;
+          m.receiveShadow = false;
+        }
+      });
+      this.submergedHandGroup.add(this.submergedHandRig.root);
+    }
+
     if (vault.models.citadelIsland && !this.loadedIslandClone) {
       const clone = vault.models.citadelIsland.clone();
+      const shadowsOn = this.tier === 1;
 
-      // Enable shadows, configure baked uv1 AO maps, and elevate CommandSpire emissive strips for HDR bloom
+      // Enable shadows (Tier 1), attach barycentric wireframe attribute & Citadel X-Ray patch,
+      // and preserve V6_MineralEmerald / CommandSpire emissive channels.
       clone.traverse((child) => {
         const mesh = child as THREE.Mesh;
         if (mesh.isMesh) {
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
+          mesh.castShadow = shadowsOn;
+          mesh.receiveShadow = shadowsOn;
+
+          if (mesh.geometry) {
+            const baryGeo = attachBarycentricAttribute(mesh.geometry);
+            mesh.geometry = baryGeo;
+            this.decorGeos.push(baryGeo);
+          }
 
           const hasUv1 = Boolean(mesh.geometry?.attributes?.uv1);
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          const updatedMats: THREE.Material[] = [];
+
           for (const mat of mats) {
             if (mat instanceof THREE.MeshStandardMaterial) {
-              if (mat.aoMap) {
+              const clonedMat = mat.clone();
+              if (clonedMat.name.includes('ObsidianStone')) {
+                clonedMat.color.multiplyScalar(0.28);
+              } else if (clonedMat.name.includes('BrushedBasalt')) {
+                clonedMat.color.multiplyScalar(0.32);
+              } else if (clonedMat.name.includes('SatinTitanium')) {
+                clonedMat.color.multiplyScalar(0.55);
+              }
+              if (clonedMat.aoMap) {
                 if (hasUv1) {
-                  mat.aoMap.channel = 1;
+                  clonedMat.aoMap.channel = 1;
                 }
-                mat.aoMapIntensity = 1.35;
-                mat.needsUpdate = true;
+                clonedMat.aoMapIntensity = 1.35;
+              }
+              const hasGlow =
+                clonedMat.emissive.r + clonedMat.emissive.g + clonedMat.emissive.b > 0.05 ||
+                Boolean(clonedMat.emissiveMap) ||
+                clonedMat.name.includes('MineralEmerald') ||
+                clonedMat.name.includes('MoltenAmber');
+              if (hasGlow) {
+                clonedMat.toneMapped = false;
+                if (clonedMat.name.includes('MineralEmerald')) {
+                  clonedMat.emissiveIntensity = Math.max(clonedMat.emissiveIntensity, 1.95);
+                }
               }
               if (
-                (mat.name === 'CommandSpireMat' || mesh.name === 'CitadelCommandSpire') &&
-                mat.emissiveMap
+                (clonedMat.name === 'CommandSpireMat' || mesh.name === 'CitadelCommandSpire') &&
+                clonedMat.emissiveMap
               ) {
-                mat.emissiveIntensity = 1.65;
-                mat.toneMapped = false;
+                clonedMat.emissiveIntensity = 1.65;
+                clonedMat.toneMapped = false;
               }
               if (mesh.name === 'CitadelCommandSpire') {
-                mat.side = THREE.DoubleSide;
+                clonedMat.side = THREE.DoubleSide;
               }
-              mat.needsUpdate = true;
+              applyCitadelXRayToMaterial(clonedMat, this.xrayUniforms);
+              this.decorMats.push(clonedMat);
+              updatedMats.push(clonedMat);
+            } else {
+              updatedMats.push(mat);
             }
           }
+          mesh.material = Array.isArray(mesh.material) ? updatedMats : updatedMats[0];
         }
       });
 
-      // Bind loaded GLB landmark meshes cleanly to the 6 projects
       this.pickables.length = 0;
 
       const spireObj = clone.getObjectByName('CitadelCommandSpire');
@@ -711,11 +827,38 @@ export class Stage5CitadelWorld {
       }
 
       for (const lm of this.landmarks) {
-        const expectedName = `landmark_${lm.project.id}`;
-        const foundObj = clone.getObjectByName(expectedName);
+        const pid = lm.project.id;
+        const matchedRoots: THREE.Object3D[] = [];
 
-        if (foundObj) {
-          // Remove fallback pavilion mesh while keeping beacon & ground ring
+        if (pid === 'signal_zero') {
+          for (const objName of [
+            'landmark_signal_zero',
+            'landmark_signal_zero_plinth',
+            'landmark_signal_zero_halo',
+          ]) {
+            const obj = clone.getObjectByName(objName);
+            if (obj) {
+              // Relocate off VinylDeck's front-left sightline onto the open front terrace (0.2, y, 3.2)
+              if (obj.position.x < -1.0) {
+                obj.position.x += 2.5;
+                obj.position.z += 1.0;
+              }
+              matchedRoots.push(obj);
+            }
+          }
+        } else {
+          const primary = clone.getObjectByName(`landmark_${pid}`);
+          if (primary) matchedRoots.push(primary);
+
+          if (pid === 'cadence') {
+            for (let k = 0; k < 6; k++) {
+              const keyObj = clone.getObjectByName(`cadence_key_${k}`);
+              if (keyObj) matchedRoots.push(keyObj);
+            }
+          }
+        }
+
+        if (matchedRoots.length > 0) {
           for (const fallbackMesh of lm.meshes) {
             this.islandRoot.remove(fallbackMesh);
           }
@@ -723,62 +866,71 @@ export class Stage5CitadelWorld {
           lm.meshEntries.length = 0;
           lm.materials.length = 0;
 
-          foundObj.traverse((child) => {
-            const m = child as THREE.Mesh;
-            if (m.isMesh) {
-              const hasUv1 = Boolean(m.geometry?.attributes?.uv1);
-              const clonedMat =
-                m.material instanceof THREE.MeshStandardMaterial
-                  ? m.material.clone()
-                  : new THREE.MeshStandardMaterial({
-                      color: new THREE.Color(lm.project.accentColor),
-                      emissive: new THREE.Color(lm.project.accentColor),
-                      emissiveIntensity: 0.35,
-                      roughness: 0.25,
-                      metalness: 0.25,
-                    });
-              if (clonedMat.aoMap) {
-                if (hasUv1) {
-                  clonedMat.aoMap.channel = 1;
-                }
-                clonedMat.aoMapIntensity = 1.35;
-              }
-              if (clonedMat.emissiveMap) {
-                clonedMat.toneMapped = false;
-              }
-              clonedMat.userData.hasEmissiveMap = Boolean(clonedMat.emissiveMap);
-              clonedMat.needsUpdate = true;
-
-              m.material = clonedMat;
-              m.userData.projectId = lm.project.id;
-              m.layers.enable(1);
-              lm.meshes.push(m);
-              lm.meshEntries.push({
-                mesh: m,
-                basePos: m.position.clone(),
-                baseRot: m.rotation.clone(),
-                baseScale: m.scale.clone(),
-              });
-              lm.materials.push(clonedMat);
-              this.decorMats.push(clonedMat);
-              this.pickables.push(m);
-            }
-          });
-
+          this.scratchUnionBox.makeEmpty();
           clone.updateMatrixWorld(true);
-          this.scratchBox.setFromObject(foundObj);
-          this.scratchBox.getCenter(this.scratchCenter);
-          this.scratchBox.getSize(this.scratchSize);
+
+          for (const rootObj of matchedRoots) {
+            this.scratchBox.setFromObject(rootObj);
+            this.scratchUnionBox.union(this.scratchBox);
+
+            rootObj.traverse((child) => {
+              const m = child as THREE.Mesh;
+              if (m.isMesh) {
+                const mat = m.material;
+                let stdMat: THREE.MeshStandardMaterial;
+                if (mat instanceof THREE.MeshStandardMaterial) {
+                  stdMat = mat;
+                } else {
+                  stdMat = new THREE.MeshStandardMaterial({
+                    color: new THREE.Color(lm.project.accentColor),
+                    emissive: new THREE.Color(lm.project.accentColor),
+                    emissiveIntensity: 0.35,
+                    roughness: 0.25,
+                    metalness: 0.25,
+                  });
+                  applyCitadelXRayToMaterial(stdMat, this.xrayUniforms);
+                  this.decorMats.push(stdMat);
+                  m.material = stdMat;
+                }
+
+                const baseEmitIntensity = stdMat.emissiveIntensity;
+                const hasColorEmit =
+                  stdMat.emissive.r + stdMat.emissive.g + stdMat.emissive.b > 0.05;
+                stdMat.userData.hasEmissiveMap = Boolean(stdMat.emissiveMap);
+                stdMat.userData.isGlowingMat = hasColorEmit || Boolean(stdMat.emissiveMap);
+                stdMat.userData.baseEmissiveIntensity = baseEmitIntensity;
+                if (stdMat.userData.isGlowingMat) {
+                  stdMat.toneMapped = false;
+                }
+                stdMat.needsUpdate = true;
+
+                m.userData.projectId = pid;
+                m.layers.enable(1);
+                lm.meshes.push(m);
+                lm.meshEntries.push({
+                  mesh: m,
+                  basePos: m.position.clone(),
+                  baseRot: m.rotation.clone(),
+                  baseScale: m.scale.clone(),
+                });
+                lm.materials.push(stdMat);
+                this.pickables.push(m);
+              }
+            });
+          }
+
+          this.scratchUnionBox.getCenter(this.scratchCenter);
+          this.scratchUnionBox.getSize(this.scratchSize);
           lm.anchor.copy(this.scratchCenter);
           lm.markerPos.set(
             this.scratchCenter.x,
-            this.scratchBox.max.y + 0.78,
+            this.scratchUnionBox.max.y + 0.78,
             this.scratchCenter.z
           );
           lm.ringMesh.position.set(this.scratchCenter.x, 0.045, this.scratchCenter.z);
           lm.beaconMesh.position.set(
             this.scratchCenter.x,
-            this.scratchBox.max.y + 0.38,
+            this.scratchUnionBox.max.y + 0.38,
             this.scratchCenter.z
           );
         } else {
@@ -812,6 +964,7 @@ export class Stage5CitadelWorld {
       const glider1 = propsClone.getObjectByName('citadel_glider_1');
       const glider2 = propsClone.getObjectByName('citadel_glider_2');
 
+      const shadowsOn = this.tier === 1;
       const assembleBoat = (
         hull: THREE.Object3D | undefined,
         sail: THREE.Object3D | undefined,
@@ -837,8 +990,8 @@ export class Stage5CitadelWorld {
         group.traverse((c) => {
           const m = c as THREE.Mesh;
           if (m.isMesh) {
-            m.castShadow = true;
-            m.receiveShadow = true;
+            m.castShadow = shadowsOn;
+            m.receiveShadow = shadowsOn;
           }
         });
         this.scene.add(group);
@@ -924,9 +1077,10 @@ export class Stage5CitadelWorld {
           lm.toyEnergy = 1.0;
           lm.toyPulseAge = 0;
           break;
-        case 'unilens':
+        case 'signal_zero':
           lm.toyTargetAngle += Math.PI * 0.5;
           lm.toyEnergy = 1.0;
+          lm.toyPulseAge = 0;
           break;
         default:
           lm.toyEnergy = 1.0;
@@ -947,12 +1101,22 @@ export class Stage5CitadelWorld {
     if (dist < 5.6 || dist > 52) {
       return false;
     }
-    (this.oceanMat.uniforms.uRippleOrigin.value as THREE.Vector2).set(
+    this.rippleBuffer[this.rippleRingIdx].set(
       this.scratchOceanHit.x,
-      this.scratchOceanHit.z
+      this.scratchOceanHit.z,
+      this.lastElapsed,
+      1.0
     );
-    this.rippleElapsed = 0;
-    this.oceanMat.uniforms.uRippleTime.value = 0;
+    this.rippleRingIdx = (this.rippleRingIdx + 1) % this.maxRipples;
+
+    // Gentle sway impulse on the submerged colossus hand beneath the lagoon
+    this.submergedSwayImpulse = Math.min(1.0, this.submergedSwayImpulse + 0.65);
+    if (dist > 0.01) {
+      this.submergedRippleDir.set(
+        this.scratchOceanHit.x / dist,
+        this.scratchOceanHit.z / dist
+      );
+    }
     return true;
   }
 
@@ -1008,13 +1172,13 @@ export class Stage5CitadelWorld {
     markersActive: boolean
   ): void {
     const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
+    this.lastElapsed = elapsed;
 
-    // Stage 5 [0.66..0.88] -> Stage 6 Golden Hour [0.88..1.00]
+    // Stage 5 [0.68..0.88] -> Stage 6 Open Frequency [0.88..1.00]
     const stage5T = Math.max(0, Math.min(1, (progress - 0.68) / 0.2));
     const arrivalDescent = 1 - smoothstep(0.68, 0.745, progress);
-    const autoGoldenT = smoothstep(0.88, 1.0, progress);
+    const autoWarmT = smoothstep(0.88, 1.0, progress);
 
-    // 4-mode Sky / Time-of-Day atmosphere interpolation
     let targetFogDensity: number;
     let targetSunInt: number;
     let targetFillInt: number;
@@ -1040,23 +1204,23 @@ export class Stage5CitadelWorld {
       targetEnvRotY = p.envRotY;
       targetEnvInt = p.envIntensity;
     } else {
-      const d = SKY_PRESETS.day;
-      const g = SKY_PRESETS.golden;
-      this.currentSkyMode = autoGoldenT > 0.5 ? 'golden' : 'day';
-      this.targetSky.lerpColors(d.sky, g.sky, autoGoldenT);
-      targetFogDensity = THREE.MathUtils.lerp(d.fogDensity, g.fogDensity, autoGoldenT);
-      this.targetSunColor.lerpColors(d.sunColor, g.sunColor, autoGoldenT);
-      targetSunInt = THREE.MathUtils.lerp(d.sunIntensity, g.sunIntensity, autoGoldenT);
-      this.targetSunPos.lerpVectors(d.sunPos, g.sunPos, autoGoldenT);
-      this.targetHemiSky.lerpColors(d.hemiSky, g.hemiSky, autoGoldenT);
-      this.targetHemiGround.lerpColors(d.hemiGround, g.hemiGround, autoGoldenT);
-      this.targetFillColor.lerpColors(d.fillColor, g.fillColor, autoGoldenT);
-      targetFillInt = THREE.MathUtils.lerp(d.fillIntensity, g.fillIntensity, autoGoldenT);
-      this.targetShallowColor.lerpColors(d.shallowColor, g.shallowColor, autoGoldenT);
-      this.targetDeepColor.lerpColors(d.deepColor, g.deepColor, autoGoldenT);
-      targetGolden = autoGoldenT;
-      targetEnvRotY = THREE.MathUtils.lerp(d.envRotY, g.envRotY, autoGoldenT);
-      targetEnvInt = THREE.MathUtils.lerp(d.envIntensity, g.envIntensity, autoGoldenT);
+      // Default Twilight atmosphere with subtle warm twilight-amber rim lift at 0.88..1.00
+      const tw = SKY_PRESETS.twilight;
+      this.currentSkyMode = 'twilight';
+      this.targetSky.copy(tw.sky);
+      targetFogDensity = tw.fogDensity;
+      this.targetSunColor.lerpColors(tw.sunColor, this.warmTwilightSun, autoWarmT * 0.45);
+      targetSunInt = tw.sunIntensity + autoWarmT * 0.35;
+      this.targetSunPos.copy(tw.sunPos);
+      this.targetHemiSky.copy(tw.hemiSky);
+      this.targetHemiGround.copy(tw.hemiGround);
+      this.targetFillColor.copy(tw.fillColor);
+      targetFillInt = tw.fillIntensity + autoWarmT * 0.14;
+      this.targetShallowColor.copy(tw.shallowColor);
+      this.targetDeepColor.copy(tw.deepColor);
+      targetGolden = tw.goldenHour + autoWarmT * 0.22;
+      targetEnvRotY = tw.envRotY + autoWarmT * 0.35;
+      targetEnvInt = tw.envIntensity + autoWarmT * 0.12;
     }
 
     const skyLerp = this.cameraInitialized ? 1 - Math.exp(-5.0 * safeDt) : 1;
@@ -1080,19 +1244,44 @@ export class Stage5CitadelWorld {
     this.scene.environmentIntensity += (targetEnvInt - this.scene.environmentIntensity) * skyLerp;
     this.currGoldenHour += (targetGolden - this.currGoldenHour) * skyLerp;
 
-    if (this.rippleElapsed >= 0 && this.rippleElapsed < 4.6) {
-      this.rippleElapsed += safeDt;
-      this.oceanMat.uniforms.uRippleTime.value = this.rippleElapsed;
-    } else if (this.rippleElapsed >= 4.6) {
-      this.rippleElapsed = -1;
-      this.oceanMat.uniforms.uRippleTime.value = -1;
-    }
-
     this.oceanMat.uniforms.uTime.value = elapsed;
+    let activeRipples = 0;
+    for (let i = 0; i < this.maxRipples; i++) {
+      const rTime = this.rippleBuffer[i].z;
+      if (rTime >= 0 && elapsed - rTime < 4.5) {
+        activeRipples = 1;
+        break;
+      }
+    }
+    this.oceanMat.uniforms.uHasActiveRipples.value = activeRipples;
     this.oceanMat.uniforms.uGoldenHour.value = this.currGoldenHour;
     (this.oceanMat.uniforms.uSkyColor.value as THREE.Color).copy(this.scratchSky);
     (this.oceanMat.uniforms.uShallowColor.value as THREE.Color).lerp(this.targetShallowColor, skyLerp);
     (this.oceanMat.uniforms.uDeepColor.value as THREE.Color).lerp(this.targetDeepColor, skyLerp);
+
+    // Submerged Colossus Hand gently breathes and sways underwater when ocean ripples pass overhead
+    if (this.submergedHandRig) {
+      this.submergedSwayImpulse *= Math.exp(-1.8 * safeDt);
+      const sway = Math.sin(elapsed * 2.4) * this.submergedSwayImpulse;
+      this.submergedHandRig.applyBlendedPose(
+        'PART_AND_RELEASE',
+        'OPEN_PALM_UP',
+        0.16 + Math.sin(elapsed * 0.42) * 0.06,
+        elapsed,
+        0,
+        0.75
+      );
+      this.submergedHandGroup.position.set(
+        this.submergedRippleDir.x * sway * 0.24,
+        -3.8 + Math.sin(elapsed * 0.65) * 0.09,
+        0.25 + this.submergedRippleDir.y * sway * 0.24
+      );
+      this.submergedHandGroup.rotation.set(
+        -Math.PI * 0.5 + sway * 0.035,
+        2.35 + Math.sin(elapsed * 0.16) * 0.04,
+        0.06 + sway * 0.025
+      );
+    }
 
     // Living Citadel props: gently bobbing boats & orbiting paper gliders
     if (this.boat1Group) {
@@ -1176,34 +1365,44 @@ export class Stage5CitadelWorld {
       const tanX = -outZ;
       const tanZ = outX;
 
-      const distOut = 3.05 * mobilePullback;
-      const sideOff = 1.35 * mobilePullback;
+      const isVinylDeck = selectedLm.project.id === 'vinyldeck';
+      const distOut = (isVinylDeck ? 1.95 : 3.05) * mobilePullback;
+      const sideOff = (isVinylDeck ? -0.65 : 1.35) * mobilePullback;
+      const camY = isVinylDeck ? selectedLm.anchor.y + 2.65 : selectedLm.anchor.y + 1.55;
+
       const camX = selectedLm.anchor.x + outX * distOut + tanX * sideOff;
       const camZ = selectedLm.anchor.z + outZ * distOut + tanZ * sideOff;
-      this.scratchCamTarget.set(camX, selectedLm.anchor.y + 1.55, camZ);
+      this.scratchCamTarget.set(camX, camY, camZ);
 
-      // Offset lookTarget slightly right so 3D pavilion sits in left-center beside diegetic console
       const fwdX = selectedLm.anchor.x - camX;
       const fwdZ = selectedLm.anchor.z - camZ;
       const fwdLen = Math.hypot(fwdX, fwdZ) || 1;
       const rightX = -fwdZ / fwdLen;
       const rightZ = fwdX / fwdLen;
-      const rightShift = isPortrait ? 0.1 : 0.92;
+      const rightShift = isPortrait ? 0.1 : isVinylDeck ? 0.68 : 0.92;
       this.scratchLookTarget.set(
         selectedLm.anchor.x + rightX * rightShift,
-        selectedLm.anchor.y + 0.42,
+        selectedLm.anchor.y + (isVinylDeck ? 0.25 : 0.42),
         selectedLm.anchor.z + rightZ * rightShift
       );
     } else {
+      const stage6Pull = smoothstep(0.88, 1.0, progress);
+      const portalZoom = progress < 0.68 ? 1 - smoothstep(0.55, 0.68, progress) : 0;
       const orbitAzimuth = 0.72 + stage5T * 0.42 + pointerNdcX * 0.14 - arrivalDescent * 0.22;
-      const baseDist = (14.4 + this.currGoldenHour * 5.6 + arrivalDescent * 4.4) * mobilePullback;
-      const camHeight = 8.4 + arrivalDescent * 5.0 + this.currGoldenHour * (isPortrait ? 3.2 : 2.1) - pointerNdcY * 0.55;
+      const baseDist =
+        (14.4 + stage6Pull * 4.2 + arrivalDescent * 4.4 + portalZoom * 11.5) * mobilePullback;
+      const camHeight =
+        8.4 +
+        arrivalDescent * 5.0 +
+        portalZoom * 6.0 +
+        stage6Pull * (isPortrait ? 2.8 : 1.8) -
+        pointerNdcY * 0.55;
       this.scratchCamTarget.set(
         Math.cos(orbitAzimuth) * baseDist,
         camHeight,
         Math.sin(orbitAzimuth) * baseDist
       );
-      this.scratchLookTarget.set(0, 0.5 - this.currGoldenHour * (isPortrait ? 1.85 : 0.65), 0);
+      this.scratchLookTarget.set(0, 0.5 - stage6Pull * (isPortrait ? 1.65 : 0.55), 0);
     }
 
     if (!this.cameraInitialized) {
@@ -1256,27 +1455,49 @@ export class Stage5CitadelWorld {
       const targetHover = isActive ? 1 : 0;
       lm.hoverAmount += (targetHover - lm.hoverAmount) * (1 - Math.exp(-10 * safeDt));
 
-      // Update per-landmark interactive micro-toy state
       lm.toyPulseAge += safeDt;
       lm.toyEnergy *= Math.exp(-2.4 * safeDt);
       if (lm.project.id === 'vinyldeck' || lm.project.id === 'kinema') {
         lm.toyVelocity *= Math.exp(-0.85 * safeDt);
         lm.toyAngle += lm.toyVelocity * safeDt;
-      } else if (lm.project.id === 'unilens') {
+      } else if (lm.project.id === 'signal_zero') {
         lm.toyAngle += (lm.toyTargetAngle - lm.toyAngle) * (1 - Math.exp(-7.5 * safeDt));
       }
 
       const pid = lm.project.id;
       for (let mIdx = 0; mIdx < lm.meshEntries.length; mIdx++) {
         const entry = lm.meshEntries[mIdx];
-        if (pid === 'vinyldeck' || pid === 'kinema' || pid === 'unilens') {
+        if (pid === 'vinyldeck' || pid === 'kinema') {
           entry.mesh.rotation.y = entry.baseRot.y + lm.toyAngle;
           entry.mesh.position.copy(entry.basePos);
           entry.mesh.scale.copy(entry.baseScale);
+        } else if (pid === 'signal_zero') {
+          if (entry.mesh.name === 'landmark_signal_zero_halo') {
+            entry.mesh.rotation.z = entry.baseRot.z + lm.toyAngle + elapsed * 0.35;
+          } else if (entry.mesh.name === 'landmark_signal_zero') {
+            entry.mesh.rotation.y = entry.baseRot.y + lm.toyAngle * 0.5;
+            const lift =
+              lm.toyPulseAge < 0.6 ? Math.sin((lm.toyPulseAge / 0.6) * Math.PI) * 0.12 : 0;
+            entry.mesh.position.set(entry.basePos.x, entry.basePos.y + lift, entry.basePos.z);
+          } else {
+            entry.mesh.position.copy(entry.basePos);
+            entry.mesh.rotation.copy(entry.baseRot);
+          }
+          entry.mesh.scale.copy(entry.baseScale);
         } else if (pid === 'cadence') {
-          const bounce =
-            lm.toyPulseAge < 0.45 ? Math.sin((lm.toyPulseAge / 0.45) * Math.PI) * 0.08 : 0;
-          entry.mesh.position.set(entry.basePos.x, entry.basePos.y - bounce, entry.basePos.z);
+          if (entry.mesh.name.startsWith('cadence_key_')) {
+            const keyIdx = parseInt(entry.mesh.name.slice(-1), 10) || 0;
+            const localAge = lm.toyPulseAge - keyIdx * 0.045;
+            const bounce =
+              localAge >= 0 && localAge < 0.26
+                ? Math.sin((localAge / 0.26) * Math.PI) * 0.08
+                : 0;
+            entry.mesh.position.set(entry.basePos.x, entry.basePos.y - bounce, entry.basePos.z);
+          } else {
+            const bounce =
+              lm.toyPulseAge < 0.45 ? Math.sin((lm.toyPulseAge / 0.45) * Math.PI) * 0.04 : 0;
+            entry.mesh.position.set(entry.basePos.x, entry.basePos.y - bounce, entry.basePos.z);
+          }
           entry.mesh.rotation.copy(entry.baseRot);
           entry.mesh.scale.copy(entry.baseScale);
         } else if (pid === 'sketchsql') {
@@ -1299,10 +1520,19 @@ export class Stage5CitadelWorld {
       const toyGlowBoost = lm.toyEnergy * 1.4;
       for (let j = 0; j < lm.materials.length; j++) {
         const mat = lm.materials[j];
-        if (mat.userData.hasEmissiveMap) {
-          mat.emissiveIntensity = 0.65 + lm.hoverAmount * 1.45 + toyGlowBoost;
+        if (mat.userData.isGlowingMat) {
+          const baseInt =
+            typeof mat.userData.baseEmissiveIntensity === 'number'
+              ? (mat.userData.baseEmissiveIntensity as number)
+              : 1.0;
+          mat.emissiveIntensity = baseInt + lm.hoverAmount * 1.15 + toyGlowBoost;
         } else {
-          mat.emissiveIntensity = 0.24 + lm.hoverAmount * 1.15 + toyGlowBoost;
+          mat.emissiveIntensity = lm.hoverAmount * 0.035 + toyGlowBoost * 0.14;
+          if (lm.hoverAmount > 0.01) {
+            mat.emissive.copy(lm.accentColor);
+          } else {
+            mat.emissive.setRGB(0, 0, 0);
+          }
         }
       }
 
@@ -1323,7 +1553,9 @@ export class Stage5CitadelWorld {
       lm.beaconMesh.position.y =
         lm.anchor.y + 0.92 + Math.sin(elapsed * 2.2 + i) * 0.1 + lm.hoverAmount * 0.2 + voxaPulse * 0.4;
       lm.beaconMat.opacity = 0.76 + lm.hoverAmount * 0.24;
-      lm.beaconMat.color.copy(lm.accentColor).multiplyScalar(1.35 + lm.hoverAmount * 0.85 + lm.toyEnergy * 0.7);
+      lm.beaconMat.color
+        .copy(lm.accentColor)
+        .multiplyScalar(1.35 + lm.hoverAmount * 0.85 + lm.toyEnergy * 0.7);
 
       const marker = this.screenMarkers[i];
       if (!markersActive || this.spireOpen) {
@@ -1347,6 +1579,8 @@ export class Stage5CitadelWorld {
   }
 
   public dispose(): void {
+    this.seafloorGeo.dispose();
+    this.seafloorMat.dispose();
     this.oceanGeo.dispose();
     this.oceanMat.dispose();
     this.plazaDiscGeo.dispose();

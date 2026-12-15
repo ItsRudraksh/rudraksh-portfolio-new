@@ -116,7 +116,7 @@
         0.4,
         1.8
       ],
-      "accentColor": "#10E080",
+      "accentColor": "#1FB885",
       "name": "VinylDeck",
       "version": "v2.3.2",
       "tagline": "Windows desktop turntable synced live to system media playback.",
@@ -246,29 +246,31 @@
       ]
     },
     {
-      "id": "unilens",
-      "landmarkName": "Compass Archive",
+      "id": "signal_zero",
+      "landmarkName": "Meta Shrine",
       "coordinates": [
         0.2,
-        0.3,
+        0.85,
         3.2
       ],
-      "accentColor": "#14B8A6",
-      "name": "UniLens",
-      "tagline": "Online degree comparison directory with fuzzy search and shareable tables.",
-      "interactiveToy": "Rotate the compass arch to align programme comparison beacons.",
+      "accentColor": "#1FB885",
+      "name": "SIGNAL // ZERO",
+      "version": "v6.0",
+      "tagline": "Single-canvas WebGL2 engine, 17-bone procedural rig, and custom GLSL pipeline.",
+      "interactiveToy": "Click the obsidian monolith to pulse the engine shrine halo.",
       "stack": [
-        "Next.js",
+        "Three.js",
+        "GLSL",
         "TypeScript",
-        "Fuse.js",
-        "Tailwind CSS"
+        "React 19",
+        "Blender 5.1"
       ],
-      "githubUrl": "https://github.com/ItsRudraksh/unilens",
-      "liveUrl": "https://unilenss.vercel.app/",
+      "githubUrl": "https://github.com/ItsRudraksh",
+      "liveUrl": "https://rudrakshkapoor.netlify.app/",
       "highlights": [
-        "Responsive directory with Fuse.js fuzzy search and structured programme profiles.",
-        "Persisted, shareable side-by-side comparison for up to three programmes.",
-        "Clean static delivery built for fast mobile browsing."
+        "Single-canvas WebGL2 pipeline driving six virtual-scroll acts with adaptive DPR and pre-compiled shaders.",
+        "Custom GLSL passes for ping-pong frost melting, Beer-Lambert crimson refraction, and FBM blueprint embers.",
+        "17-bone procedural hand rig synced to scroll telemetry alongside an interactive isometric citadel and Web Audio synthesis."
       ]
     }
   ]

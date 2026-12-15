@@ -29,6 +29,8 @@ htmlcov/
 # Playwright QA Artifacts (16+ MB screenshots & reports)
 playwright-report/
 test-results/
+app/audit-output/
+app/qa-artifacts/
 
 # Local Tooling / Caches
 .impeccable/hook.cache.json

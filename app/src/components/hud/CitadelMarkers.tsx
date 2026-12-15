@@ -48,6 +48,7 @@ export function CitadelMarkers({
   }
 
   const isMobile = viewport.width < 768;
+  const isDaylight = telemetry.skyMode !== 'twilight';
   const padX = Math.min(viewport.width / 2 - 16, isMobile ? 28 : 120);
   const padTop = isMobile ? 76 : 86;
   const padBottom = isMobile ? 132 : 108;
@@ -104,14 +105,26 @@ export function CitadelMarkers({
                     className="pointer-events-auto relative flex h-8 w-8 items-center justify-center rounded-full bg-transparent transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#1FB885]"
                   >
                     <span
-                      className="h-3 w-3 rounded-full ring-2 ring-[#050a08]/55 transition-transform duration-150"
+                      className={cn(
+                        'h-3 w-3 rounded-full ring-2 transition-transform duration-150',
+                        isDaylight ? 'ring-[#040a08]/90' : 'ring-[#050a08]/55'
+                      )}
                       style={{
                         backgroundColor: marker.accentColor,
-                        boxShadow: `0 0 12px ${marker.accentColor}, 0 0 22px ${marker.accentColor}66`,
+                        boxShadow: isDaylight
+                          ? `0 0 0 2px rgba(4, 10, 8, 0.55), 0 0 12px ${marker.accentColor}, 0 0 22px ${marker.accentColor}77`
+                          : `0 0 12px ${marker.accentColor}, 0 0 22px ${marker.accentColor}66`,
                       }}
                     />
                     {isActive && (
-                      <span className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/20 bg-[#07120e]/88 px-2.5 py-1 font-sans text-xs font-medium text-[#F3EFE6] shadow-lg backdrop-blur-md">
+                      <span
+                        className={cn(
+                          'pointer-events-none absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-full border px-2.5 py-1 font-sans text-xs font-medium text-[#F3EFE6] shadow-lg backdrop-blur-md',
+                          isDaylight
+                            ? 'border-white/25 bg-[#06100d]/94'
+                            : 'border-white/20 bg-[#07120e]/88'
+                        )}
+                      >
                         {marker.name}
                       </span>
                     )}
@@ -134,9 +147,12 @@ export function CitadelMarkers({
                     exit={{ opacity: 0, scale: 0.95 }}
                     transition={{ duration: 0.2, ease: EASE_OUT }}
                     className={cn(
-                      'citadel-marker-pill pointer-events-auto group relative flex items-center gap-2 rounded-full border border-white/15 bg-[#07120e]/78 px-3 py-1.5 text-[#F3EFE6] backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.28)] transition-[transform,border-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
+                      'citadel-marker-pill pointer-events-auto group relative flex items-center gap-2 rounded-full border px-3 py-1.5 text-[#F3EFE6] backdrop-blur-md transition-[transform,border-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
+                      isDaylight
+                        ? 'border-white/24 bg-[#06100d]/90 shadow-[0_10px_28px_rgba(3,10,8,0.48)]'
+                        : 'border-white/15 bg-[#07120e]/78 shadow-[0_8px_24px_rgba(0,0,0,0.28)]',
                       isActive &&
-                        'border-[#1FB885]/70 shadow-[0_0_20px_rgba(16,224,128,0.28)]'
+                        'border-[#1FB885]/70 shadow-[0_0_20px_rgba(31,184,133,0.28)]'
                     )}
                   >
                     <span
@@ -150,7 +166,12 @@ export function CitadelMarkers({
                       <span className="font-sans text-xs font-medium tracking-tight text-[#F3EFE6] whitespace-nowrap">
                         {marker.name}
                       </span>
-                      <span className="mt-0.5 font-mono text-xs tracking-normal text-[#B4C7BD] whitespace-nowrap">
+                      <span
+                        className={cn(
+                          'mt-0.5 font-mono text-xs tracking-normal whitespace-nowrap',
+                          isDaylight ? 'text-[#D3E3DA]' : 'text-[#B4C7BD]'
+                        )}
+                      >
                         {marker.landmarkName}
                       </span>
                     </span>
@@ -185,7 +206,12 @@ export function CitadelMarkers({
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.92 }}
                 transition={{ duration: 0.2, ease: EASE_OUT }}
-                className="pointer-events-auto relative flex h-9 w-9 items-center justify-center rounded-full border border-[#1FB885]/60 bg-[#07120e]/85 text-[#1FB885] shadow-[0_0_18px_rgba(16,224,128,0.35)] backdrop-blur-md active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#1FB885]"
+                className={cn(
+                  'pointer-events-auto relative flex h-9 w-9 items-center justify-center rounded-full border text-[#1FB885] shadow-[0_0_18px_rgba(31,184,133,0.35)] backdrop-blur-md active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
+                  isDaylight
+                    ? 'border-[#1FB885]/75 bg-[#06120e]/94'
+                    : 'border-[#1FB885]/60 bg-[#07120e]/85'
+                )}
               >
                 <Compass className="h-4 w-4" />
               </motion.button>
@@ -208,7 +234,12 @@ export function CitadelMarkers({
                 }}
                 exit={{ opacity: 0, scale: 0.95 }}
                 transition={{ duration: 0.2, ease: EASE_OUT }}
-                className="citadel-marker-pill pointer-events-auto group relative flex items-center gap-2.5 rounded-full border border-[#1FB885]/55 bg-[#071510]/85 px-3.5 py-1.5 text-[#F3EFE6] backdrop-blur-md shadow-[0_8px_28px_rgba(16,224,128,0.22)] transition-[transform,border-color,box-shadow] duration-150 ease-[var(--ease-out)] hover:border-[#1FB885] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-[#1FB885]"
+                className={cn(
+                  'citadel-marker-pill pointer-events-auto group relative flex items-center gap-2.5 rounded-full border px-3.5 py-1.5 text-[#F3EFE6] backdrop-blur-md transition-[transform,border-color,box-shadow] duration-150 ease-[var(--ease-out)] hover:border-[#1FB885] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
+                  isDaylight
+                    ? 'border-[#1FB885]/75 bg-[#06120e]/92 shadow-[0_10px_28px_rgba(3,10,8,0.5)]'
+                    : 'border-[#1FB885]/55 bg-[#071510]/85 shadow-[0_8px_28px_rgba(31,184,133,0.22)]'
+                )}
               >
                 <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#1FB885]/18 text-[#1FB885]">
                   <Compass className="h-3.5 w-3.5" />

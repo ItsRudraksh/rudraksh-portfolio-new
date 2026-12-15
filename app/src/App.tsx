@@ -18,7 +18,7 @@ const INITIAL_TELEMETRY: EngineTelemetry = {
   hoveredProjectId: null,
   selectedProjectId: null,
   spireOpen: false,
-  skyMode: 'day',
+  skyMode: 'twilight',
   cursorMode: 'wipe_frost',
   assetsReady: false,
   loadProgress: 0,

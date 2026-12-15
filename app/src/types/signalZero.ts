@@ -178,6 +178,7 @@ export interface EngineTelemetry {
   spireOpen: boolean;
   skyMode: SkyMode;
   cursorMode: CursorMode;
+  xrayActive?: boolean;
   assetsReady: boolean;
   loadProgress: number;
   landmarkMarkers: LandmarkScreenMarker[];
