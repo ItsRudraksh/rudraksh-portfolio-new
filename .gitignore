@@ -1,0 +1,60 @@
+# Dependencies & Package Managers
+node_modules/
+.pnpm-store/
+
+# Vite / TypeScript / Build Outputs
+dist/
+dev-dist/
+build/
+*.tsbuildinfo
+.tanstack/
+.next/
+
+# Python (Blender / Cinematic Film Scripts)
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Blender Backups
+*.blend1
+*.blend2
+*.blend@
+
+# Playwright QA Artifacts (16+ MB screenshots & reports)
+app/qa-artifacts/
+qa-artifacts/
+playwright-report/
+test-results/
+
+# Local Tooling / Caches
+.impeccable/hook.cache.json
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Editor & OS Junk
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,96 @@
+'use client';
+
+import { TooltipProvider } from '@/components/ui/tooltip';
+import {
+  SIGNAL_ZERO_STAGES,
+  type EngineTelemetry,
+} from '@/types/signalZero';
+import { CitadelMarkers } from './CitadelMarkers';
+import { CommandDock } from './CommandDock';
+import { HudTopBar } from './HudTopBar';
+import { LoaderOverlay } from './LoaderOverlay';
+import { ProjectDrawer } from './ProjectDrawer';
+import { ReticleCursor } from './ReticleCursor';
+import { StageTitleOverlay } from './StageTitleOverlay';
+
+export interface SignalZeroHudProps {
+  telemetry: EngineTelemetry;
+  audioEnabled: boolean;
+  onToggleAudio: () => void | Promise<void>;
+  onJumpToStage: (stageIndex: number, instant?: boolean) => void;
+  onJumpToProgress?: (progress: number, instant?: boolean) => void;
+  onSelectProject: (projectId: string | null) => void;
+}
+
+export function SignalZeroHud({
+  telemetry,
+  audioEnabled,
+  onToggleAudio,
+  onJumpToStage,
+  onJumpToProgress,
+  onSelectProject,
+}: SignalZeroHudProps) {
+  const handleJumpToProgress = (progress: number, instant?: boolean) => {
+    if (onJumpToProgress) {
+      onJumpToProgress(progress, instant);
+      return;
+    }
+    if (typeof window !== 'undefined' && window.__SIGNAL_ZERO__?.jumpToProgress) {
+      window.__SIGNAL_ZERO__.jumpToProgress(progress);
+      return;
+    }
+    const targetStage = SIGNAL_ZERO_STAGES.find(
+      (stage) => progress >= stage.range[0] && progress <= stage.range[1]
+    );
+    onJumpToStage(targetStage?.index ?? 0, instant);
+  };
+
+  return (
+    <TooltipProvider delayDuration={150}>
+      <div
+        data-signal-zero-hud="true"
+        className="pointer-events-none fixed inset-0 z-20 overflow-hidden select-none"
+      >
+        <HudTopBar
+          telemetry={telemetry}
+          audioEnabled={audioEnabled}
+          onToggleAudio={onToggleAudio}
+          onJumpToStage={onJumpToStage}
+        />
+
+        <StageTitleOverlay
+          stageIndex={telemetry.stageIndex}
+          progress={telemetry.progress}
+          meltRatio={telemetry.meltRatio}
+          selectedProjectId={telemetry.selectedProjectId}
+          onJumpToProgress={handleJumpToProgress}
+        />
+
+        <CitadelMarkers
+          telemetry={telemetry}
+          onSelectProject={onSelectProject}
+        />
+
+        <CommandDock
+          stageIndex={telemetry.stageIndex}
+          hidden={telemetry.selectedProjectId !== null}
+          onJumpToStage={onJumpToStage}
+        />
+
+        <ProjectDrawer
+          selectedProjectId={telemetry.selectedProjectId}
+          onSelectProject={onSelectProject}
+        />
+
+        <ReticleCursor cursorMode={telemetry.cursorMode} />
+
+        <LoaderOverlay
+          assetsReady={telemetry.assetsReady}
+          loadProgress={telemetry.loadProgress}
+        />
+      </div>
+    </TooltipProvider>
+  );
+}
+
+export default SignalZeroHud;

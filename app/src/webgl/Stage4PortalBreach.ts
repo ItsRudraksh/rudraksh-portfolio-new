@@ -1,0 +1,423 @@
+import * as THREE from 'three';
+import matcapRimVert from '../shaders/matcapRim.vert.glsl';
+import matcapRimFrag from '../shaders/matcapRim.frag.glsl';
+import type { AssetVault } from './AssetVault';
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function createFallbackMatcap(r: number, g: number, b: number): THREE.DataTexture {
+  const tex = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1, THREE.RGBAFormat);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+interface ShatterShardState {
+  mesh: THREE.Object3D;
+  basePos: THREE.Vector3;
+  baseRot: THREE.Euler;
+  baseScale: THREE.Vector3;
+  impulseDir: THREE.Vector3;
+  rotSpeed: THREE.Vector3;
+}
+
+/**
+ * Stage 4 — The Portal Breach (t: 0.56 -> 0.72)
+ * Radial shatter explosion (shatter_shards.glb) + high-speed camera dolly through
+ * portal_tunnel.glb (FOV 45 -> 76 -> 40) into warm daylight exposure ramp for Stage 5.
+ */
+export class Stage4PortalBreach {
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 80);
+
+  private readonly shatterGroup = new THREE.Group();
+  private readonly tunnelGroup = new THREE.Group();
+  private readonly shardStates: ShatterShardState[] = [];
+
+  private fallbackShatter: THREE.Group | null = null;
+  private fallbackTunnel: THREE.Group | null = null;
+  private loadedShatterClone: THREE.Group | null = null;
+  private loadedTunnelClone: THREE.Group | null = null;
+
+  private readonly shardMat: THREE.ShaderMaterial;
+  private readonly tunnelMat: THREE.ShaderMaterial;
+  private readonly portalGlowGeo = new THREE.PlaneGeometry(9.5, 9.5);
+  private readonly portalGlowMat: THREE.ShaderMaterial;
+  private readonly portalGlowMesh: THREE.Mesh;
+
+  private readonly streakCount = 180;
+  private readonly streakGeo: THREE.BufferGeometry;
+  private readonly streakMat: THREE.ShaderMaterial;
+
+  private readonly fallbackChromeTex: THREE.DataTexture;
+  private readonly fallbackEmeraldTex: THREE.DataTexture;
+
+  private readonly bgObsidian = new THREE.Color('#050A08');
+  private readonly bgTunnel = new THREE.Color('#0D2B23');
+  private readonly bgDaylight = new THREE.Color('#DCECF5');
+  private readonly scratchBg = new THREE.Color();
+  private readonly scratchBox = new THREE.Box3();
+  private readonly scratchSize = new THREE.Vector3();
+  private readonly scratchCenter = new THREE.Vector3();
+
+  private currentFov = 45;
+
+  constructor() {
+    this.scene.background = new THREE.Color('#050A08');
+    this.fallbackChromeTex = createFallbackMatcap(210, 225, 225);
+    this.fallbackEmeraldTex = createFallbackMatcap(16, 150, 95);
+
+    this.shardMat = new THREE.ShaderMaterial({
+      toneMapped: false,
+      side: THREE.DoubleSide,
+      uniforms: {
+        tMatcap: { value: this.fallbackChromeTex },
+        uRimColor: { value: new THREE.Color('#10E080') },
+        uRimPower: { value: 2.2 },
+        uRimIntensity: { value: 1.45 },
+        uTime: { value: 0 },
+      },
+      vertexShader: matcapRimVert,
+      fragmentShader: matcapRimFrag,
+    });
+
+    this.tunnelMat = new THREE.ShaderMaterial({
+      toneMapped: false,
+      uniforms: {
+        tMatcap: { value: this.fallbackEmeraldTex },
+        uRimColor: { value: new THREE.Color('#10E080') },
+        uRimPower: { value: 1.9 },
+        uRimIntensity: { value: 1.75 },
+        uTime: { value: 0 },
+      },
+      vertexShader: matcapRimVert,
+      fragmentShader: matcapRimFrag,
+    });
+
+    this.buildFallbackShatter();
+    this.buildFallbackTunnel();
+    this.scene.add(this.shatterGroup);
+    this.scene.add(this.tunnelGroup);
+
+    // Warm radial exit portal aura at far end of tunnel
+    this.portalGlowMat = new THREE.ShaderMaterial({
+      toneMapped: false,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uProgress: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        uniform float uProgress;
+        varying vec2 vUv;
+        void main() {
+          float r = length(vUv - 0.5) * 2.0;
+          if (r > 1.0) discard;
+          float core = exp(-r * r * 6.5);
+          float halo = exp(-r * r * 2.1) * 0.65;
+          vec3 col = mix(vec3(0.08, 0.85, 0.52), vec3(0.95, 0.98, 1.0), core);
+          float alpha = clamp((core + halo) * (0.65 + uProgress * 0.55), 0.0, 1.0);
+          gl_FragColor = vec4(col * (1.2 + uProgress * 0.9), alpha);
+        }
+      `,
+    });
+    this.portalGlowMesh = new THREE.Mesh(this.portalGlowGeo, this.portalGlowMat);
+    this.portalGlowMesh.position.set(0, 0, -21.5);
+    this.scene.add(this.portalGlowMesh);
+
+    // Tunnel speed bokeh particles (soft circular glow)
+    const pos = new Float32Array(this.streakCount * 3);
+    const phases = new Float32Array(this.streakCount);
+    for (let i = 0; i < this.streakCount; i++) {
+      const angle = (i / this.streakCount) * Math.PI * 2 * 5;
+      const rad = 1.45 + (i % 7) * 0.28;
+      pos[i * 3] = Math.cos(angle) * rad;
+      pos[i * 3 + 1] = Math.sin(angle) * rad;
+      pos[i * 3 + 2] = 1.0 - (i / this.streakCount) * 24.0;
+      phases[i] = i * 0.37;
+    }
+    this.streakGeo = new THREE.BufferGeometry();
+    this.streakGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.streakGeo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+    this.streakMat = new THREE.ShaderMaterial({
+      toneMapped: false,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        attribute float aPhase;
+        uniform float uTime;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          float pulse = 0.78 + 0.22 * sin(uTime * 4.0 + aPhase);
+          gl_PointSize = (28.0 * pulse) / max(-mv.z, 0.5);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        void main() {
+          vec2 d = gl_PointCoord - 0.5;
+          float r2 = dot(d, d);
+          if (r2 > 0.25) discard;
+          float glow = exp(-r2 * 16.0);
+          gl_FragColor = vec4(vec3(0.42, 0.98, 0.78) * glow * 1.15, glow * 0.85);
+        }
+      `,
+    });
+    this.scene.add(new THREE.Points(this.streakGeo, this.streakMat));
+
+    this.camera.position.set(0, 0, 3.8);
+  }
+
+  private registerShardMesh(mesh: THREE.Object3D, idx: number): void {
+    const basePos = mesh.position.clone();
+    const baseRot = mesh.rotation.clone();
+    const baseScale = mesh.scale.clone();
+
+    const dir = basePos.clone();
+    if (dir.lengthSq() < 0.001) {
+      dir.set(Math.cos(idx * 1.7), Math.sin(idx * 2.3), 0.3);
+    }
+    dir.z += 0.35;
+    dir.normalize();
+
+    const rotSpeed = new THREE.Vector3(
+      Math.sin(idx * 1.3) * 3.5,
+      Math.cos(idx * 1.9) * 3.8,
+      Math.sin(idx * 2.7) * 2.6
+    );
+
+    this.shardStates.push({
+      mesh,
+      basePos,
+      baseRot,
+      baseScale,
+      impulseDir: dir,
+      rotSpeed,
+    });
+  }
+
+  private buildFallbackShatter(): void {
+    const group = new THREE.Group();
+    const count = 42;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 * 2.4;
+      const r = 0.25 + (i / count) * 2.4;
+      const geo = new THREE.IcosahedronGeometry(0.16 + (i % 4) * 0.06, 0);
+      const mesh = new THREE.Mesh(geo, this.shardMat);
+      mesh.position.set(Math.cos(a) * r, Math.sin(a) * r * 0.65, ((i % 5) - 2) * 0.14);
+      mesh.rotation.set(i * 0.5, i * 0.8, i * 0.3);
+      mesh.scale.set(1.2, 0.6, 0.14);
+      group.add(mesh);
+      this.registerShardMesh(mesh, i);
+    }
+    this.fallbackShatter = group;
+    this.shatterGroup.add(group);
+  }
+
+  private buildFallbackTunnel(): void {
+    const group = new THREE.Group();
+    for (let i = 0; i < 14; i++) {
+      const ringGeo = new THREE.TorusGeometry(2.2 - i * 0.04, 0.075, 8, 6);
+      const rib = new THREE.Mesh(ringGeo, this.tunnelMat);
+      rib.position.set(0, 0, -i * 1.55);
+      rib.rotation.z = i * 0.22;
+      group.add(rib);
+    }
+    this.fallbackTunnel = group;
+    this.tunnelGroup.add(group);
+  }
+
+  public attachAssets(vault: AssetVault): void {
+    if (vault.textures.matcapChrome) {
+      this.shardMat.uniforms.tMatcap.value = vault.textures.matcapChrome;
+    }
+    if (vault.textures.matcapEmerald) {
+      this.tunnelMat.uniforms.tMatcap.value = vault.textures.matcapEmerald;
+    }
+
+    if (vault.models.shatterShards && !this.loadedShatterClone) {
+      const clone = vault.models.shatterShards.clone();
+      this.shardStates.length = 0;
+      let idx = 0;
+      clone.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.material = this.shardMat;
+          this.registerShardMesh(mesh, idx++);
+        }
+      });
+
+      if (this.fallbackShatter) {
+        this.shatterGroup.remove(this.fallbackShatter);
+        this.fallbackShatter.traverse((c) => {
+          const m = c as THREE.Mesh;
+          if (m.geometry) m.geometry.dispose();
+        });
+        this.fallbackShatter = null;
+      }
+      this.loadedShatterClone = clone;
+      this.shatterGroup.add(clone);
+    }
+
+    if (vault.models.portalTunnel && !this.loadedTunnelClone) {
+      const clone = vault.models.portalTunnel.clone();
+      clone.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.material = this.tunnelMat;
+        }
+      });
+
+      // Normalize orientation: ensure tunnel axis always extends along -Z
+      this.scratchBox.setFromObject(clone);
+      this.scratchBox.getSize(this.scratchSize);
+      if (this.scratchSize.y > this.scratchSize.z * 1.4) {
+        clone.rotation.x = Math.PI / 2;
+      }
+      clone.updateMatrixWorld(true);
+      this.scratchBox.setFromObject(clone);
+      this.scratchBox.getCenter(this.scratchCenter);
+      clone.position.x -= this.scratchCenter.x;
+      clone.position.y -= this.scratchCenter.y;
+      // Align front opening near z = 0 extending down -Z
+      clone.position.z -= this.scratchBox.max.z;
+
+      if (this.fallbackTunnel) {
+        this.tunnelGroup.remove(this.fallbackTunnel);
+        this.fallbackTunnel.traverse((c) => {
+          const m = c as THREE.Mesh;
+          if (m.geometry) m.geometry.dispose();
+        });
+        this.fallbackTunnel = null;
+      }
+      this.loadedTunnelClone = clone;
+      this.tunnelGroup.add(clone);
+    }
+  }
+
+  public precompile(renderer: THREE.WebGLRenderer): void {
+    renderer.compile(this.scene, this.camera);
+  }
+
+  public resize(width: number, height: number): void {
+    this.camera.aspect = width / Math.max(height, 1);
+    this.camera.updateProjectionMatrix();
+  }
+
+  public getExposure(progress: number): number {
+    // Smooth warm-daylight exposure pulse: 1.08 -> 1.82 near breach exit -> 1.10 in Stage 5
+    const rampUp = smoothstep(0.6, 0.695, progress);
+    const rampDown = smoothstep(0.695, 0.76, progress);
+    return 1.08 + rampUp * 0.74 - rampDown * 0.72;
+  }
+
+  public render(
+    renderer: THREE.WebGLRenderer,
+    outputTarget: THREE.WebGLRenderTarget,
+    progress: number,
+    elapsed: number,
+    pointerNdcX: number,
+    pointerNdcY: number
+  ): void {
+    const p = Math.max(0, Math.min(1, (progress - 0.56) / 0.16));
+
+    // Shatter radial impulse traveling forward alongside tunnel camera
+    const explodeT = Math.min(1, p * 1.45);
+    const explodeEase = 1 - Math.pow(1 - explodeT, 2.4);
+    const shrink = p > 0.65 ? Math.max(0.001, 1 - smoothstep(0.65, 0.96, p)) : 1;
+
+    this.shardMat.uniforms.uTime.value = elapsed;
+    this.tunnelMat.uniforms.uTime.value = elapsed;
+    this.streakMat.uniforms.uTime.value = elapsed;
+    this.portalGlowMat.uniforms.uProgress.value = p;
+
+    for (let i = 0; i < this.shardStates.length; i++) {
+      const s = this.shardStates[i];
+      s.mesh.position.set(
+        s.basePos.x + s.impulseDir.x * explodeEase * 3.8,
+        s.basePos.y + s.impulseDir.y * explodeEase * 2.8,
+        s.basePos.z - p * 15.2 + s.impulseDir.z * explodeEase * 1.8
+      );
+      s.mesh.rotation.set(
+        s.baseRot.x + s.rotSpeed.x * explodeEase,
+        s.baseRot.y + s.rotSpeed.y * explodeEase,
+        s.baseRot.z + s.rotSpeed.z * explodeEase
+      );
+      s.mesh.scale.copy(s.baseScale).multiplyScalar(shrink * 0.72);
+    }
+
+    // Tunnel rotation & exit portal glow
+    this.tunnelGroup.rotation.z = elapsed * 0.12 + p * 0.85;
+    this.portalGlowMesh.scale.setScalar(0.95 + p * 1.35);
+
+    // Background color smoothly warms into sunlit Citadel sky (#DCECF5)
+    if (p < 0.62) {
+      this.scratchBg.lerpColors(this.bgObsidian, this.bgTunnel, p / 0.62);
+    } else {
+      this.scratchBg.lerpColors(this.bgTunnel, this.bgDaylight, smoothstep(0.62, 1.0, p));
+    }
+    (this.scene.background as THREE.Color).copy(this.scratchBg);
+
+    // FOV warps 45 -> 76 -> 40
+    const nextFov =
+      p < 0.55
+        ? 45 + 31 * smoothstep(0, 0.55, p)
+        : 76 - 36 * smoothstep(0.55, 1.0, p);
+    if (Math.abs(nextFov - this.currentFov) > 0.01) {
+      this.currentFov = nextFov;
+      this.camera.fov = nextFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.camera.position.set(
+      pointerNdcX * 0.35 * (1 - p * 0.6),
+      pointerNdcY * 0.25 * (1 - p * 0.6),
+      3.8 - p * 19.2
+    );
+    this.camera.lookAt(0, 0, this.camera.position.z - 8.0);
+
+    renderer.setRenderTarget(outputTarget);
+    renderer.clear();
+    renderer.render(this.scene, this.camera);
+  }
+
+  public dispose(): void {
+    this.shardMat.dispose();
+    this.tunnelMat.dispose();
+    this.portalGlowGeo.dispose();
+    this.portalGlowMat.dispose();
+    this.streakGeo.dispose();
+    this.streakMat.dispose();
+    this.fallbackChromeTex.dispose();
+    this.fallbackEmeraldTex.dispose();
+
+    if (this.fallbackShatter) {
+      this.fallbackShatter.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+      });
+    }
+    if (this.fallbackTunnel) {
+      this.fallbackTunnel.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+      });
+    }
+  }
+}

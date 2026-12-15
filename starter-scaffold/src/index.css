@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+:root {
+  --bg-obsidian: #050a08;
+  --accent-emerald: #10e080;
+}
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #050a08;
+  color: #f4f8f5;
+  font-family: "Space Grotesk", sans-serif;
+}

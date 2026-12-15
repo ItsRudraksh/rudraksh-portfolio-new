@@ -1,0 +1,167 @@
+{
+  "owner": {
+    "name": "Rudraksh Kapoor",
+    "title": "Systems & Creative WebGL Engineer",
+    "location": "Ambala, Haryana, India",
+    "education": "B.E. Computer Science & Engineering \u2014 Chitkara University (2026)",
+    "currentRole": "Trainee Executive (IT), Sarv Bio Labs Pvt. Ltd.",
+    "email": "rudrakshkapoor2004@gmail.com",
+    "github": "https://github.com/ItsRudraksh",
+    "portfolio": "https://rudrakshkapoor.netlify.app",
+    "linkedin": "https://www.linkedin.com/in/rudraksh-kapoor",
+    "x": "https://x.com/rudraksh_kapoor"
+  },
+  "citadelLandmarks": [
+    {
+      "id": "vinyldeck",
+      "landmarkName": "Acoustic Turntable Pavilion",
+      "coordinates": [
+        -3.2,
+        0.4,
+        1.8
+      ],
+      "accentColor": "#10E080",
+      "name": "VinylDeck",
+      "tagline": "Cinematic desktop vinyl turntable synced live to Windows media sessions.",
+      "stack": [
+        "Tauri",
+        "Rust",
+        "React",
+        "TypeScript",
+        "Windows SMTC"
+      ],
+      "githubUrl": "https://github.com/ItsRudraksh/vinyldeck",
+      "liveUrl": "https://vinyldeck.netlify.app/",
+      "highlights": [
+        "Bridges native Windows System Media Transport Controls via Rust/Tauri.",
+        "Real-time album-art color extraction and spinning platter physics.",
+        "Ultra-low memory footprint compared to Electron desktop players."
+      ]
+    },
+    {
+      "id": "cadence",
+      "landmarkName": "Tactile Switch Observatory",
+      "coordinates": [
+        3.0,
+        0.5,
+        1.6
+      ],
+      "accentColor": "#38BDF8",
+      "name": "Cadence",
+      "tagline": "3D mechanical RGB keyboard studio, switch acoustics simulator & typing metrics lab.",
+      "stack": [
+        "TypeScript",
+        "React",
+        "3D WebGL",
+        "Web Audio API"
+      ],
+      "githubUrl": "https://github.com/ItsRudraksh/cadence",
+      "liveUrl": "https://cadennce.netlify.app",
+      "highlights": [
+        "Interactive 3D mechanical keyboard with customizable RGB lighting modes.",
+        "Per-key acoustic switch synthesis and live WPM/latency telemetry.",
+        "Tactile visual feedback engineered for 120Hz displays."
+      ]
+    },
+    {
+      "id": "kinema",
+      "landmarkName": "Celestial Screening Dome",
+      "coordinates": [
+        0.0,
+        1.2,
+        -2.8
+      ],
+      "accentColor": "#F59E0B",
+      "name": "Kinema",
+      "tagline": "Interactive cinema atlas and screening diary with TMDB discovery & 3D globe.",
+      "stack": [
+        "TypeScript",
+        "React",
+        "3D Globe",
+        "TMDB API",
+        "Cloud Sync"
+      ],
+      "githubUrl": "https://github.com/ItsRudraksh/kinema",
+      "liveUrl": "https://kinema-atlas.vercel.app/",
+      "highlights": [
+        "Explore world cinema geographically on an interactive 3D globe.",
+        "Real-time TMDB metadata discovery paired with personal screening diary.",
+        "Persistent cloud synchronization across devices."
+      ]
+    },
+    {
+      "id": "sketchsql",
+      "landmarkName": "Schema Foundry Tower",
+      "coordinates": [
+        -2.8,
+        0.6,
+        -1.6
+      ],
+      "accentColor": "#A855F7",
+      "name": "SketchSQL",
+      "tagline": "Visual database schema editor with SQL import, DDL export & AI-assisted design.",
+      "stack": [
+        "JavaScript",
+        "Canvas/Graph",
+        "SQL Parser",
+        "AI Workflow"
+      ],
+      "githubUrl": "https://github.com/ItsRudraksh/sketchsql",
+      "liveUrl": "https://sketchsql.netlify.app",
+      "highlights": [
+        "Bidirectional visual ER-diagram editing with live SQL DDL generation.",
+        "Instant SQL script ingestion to auto-layout relational tables.",
+        "AI-assisted schema critique and index recommendations."
+      ]
+    },
+    {
+      "id": "voxa",
+      "landmarkName": "Resonance Voice Spire",
+      "coordinates": [
+        2.9,
+        0.6,
+        -1.5
+      ],
+      "accentColor": "#EC4899",
+      "name": "Voxa",
+      "tagline": "Local-first audiobook generator powered by Kokoro TTS and in-browser library.",
+      "stack": [
+        "JavaScript",
+        "Kokoro TTS",
+        "Document Ingestion",
+        "Local Audio"
+      ],
+      "githubUrl": "https://github.com/ItsRudraksh/voxa",
+      "liveUrl": "https://github.com/ItsRudraksh/voxa",
+      "highlights": [
+        "100% local neural speech synthesis using Kokoro TTS with zero API cost.",
+        "Automated document ingestion, chapter chunking, and playback resume.",
+        "Built-in browser library for offline listening."
+      ]
+    },
+    {
+      "id": "unilens",
+      "landmarkName": "Horizon Compass Archive",
+      "coordinates": [
+        0.2,
+        0.3,
+        3.2
+      ],
+      "accentColor": "#14B8A6",
+      "name": "UniLens",
+      "tagline": "Accredited online degrees comparison platform built for Indian students.",
+      "stack": [
+        "HTML5",
+        "JavaScript",
+        "Structured Comparison",
+        "Vercel"
+      ],
+      "githubUrl": "https://github.com/ItsRudraksh/unilens",
+      "liveUrl": "https://unilenss.vercel.app",
+      "highlights": [
+        "Side-by-side UGC-DEB accreditation, fee structure, and curriculum filtering.",
+        "Clean, fast static architecture optimized for mobile bandwidth."
+      ]
+    }
+  ]
+}

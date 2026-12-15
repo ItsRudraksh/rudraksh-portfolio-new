@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "space grotesk",
+        "createdAt": "2026-12-15T07:59:47.238Z",
+        "reason": "docs/DESIGN_SYSTEM.md and starter-scaffold/index.html explicitly specify Space Grotesk"
+      }
+    ]
+  }
+}
