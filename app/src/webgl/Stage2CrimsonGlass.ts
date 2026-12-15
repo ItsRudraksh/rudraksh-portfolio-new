@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import fullscreenVert from '../shaders/fullscreen.vert.glsl';
 import curtainFrag from '../shaders/curtain.frag.glsl';
 import matcapRimVert from '../shaders/matcapRim.vert.glsl';
@@ -42,8 +43,9 @@ export class Stage2CrimsonGlass {
 
   private fallbackSilhouette: THREE.Group | null = null;
   private fallbackShards: THREE.Group | null = null;
-  private loadedSilhouetteClone: THREE.Group | null = null;
+  private loadedSilhouetteClone: THREE.Object3D | null = null;
   private loadedShardsClone: THREE.Group | null = null;
+  private readonly fingerBones: Array<{ bone: THREE.Bone; baseRotX: number; idx: number }> = [];
   private readonly clonedShardGeos: THREE.BufferGeometry[] = [];
 
   private readonly dustGeo: THREE.BufferGeometry;
@@ -126,7 +128,7 @@ export class Stage2CrimsonGlass {
     });
 
     this.buildFallbackSilhouette();
-    this.silhouetteGroup.position.set(0, -0.04, -0.85);
+    this.silhouetteGroup.position.set(0, -0.14, -0.45);
     this.bgScene.add(this.silhouetteGroup);
 
     // Dust motes in crimson spotlight (soft circular bokeh)
@@ -285,50 +287,40 @@ export class Stage2CrimsonGlass {
       this.silhouetteMat.uniforms.tMatcap.value = vault.textures.matcapChrome;
     }
 
+    if (vault.models.loaderHandMonolith && !this.loadedSilhouetteClone) {
+      const handClone = SkeletonUtils.clone(vault.models.loaderHandMonolith);
+      this.fingerBones.length = 0;
+      let boneIdx = 0;
+      handClone.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.material = this.bustPbrMat;
+          mesh.frustumCulled = false;
+        }
+        if ((child as THREE.Bone).isBone && /^(thumb|index|middle|ring|pinky)_0[1-3]/i.test(child.name)) {
+          const bone = child as THREE.Bone;
+          this.fingerBones.push({
+            bone,
+            baseRotX: bone.rotation.x,
+            idx: boneIdx++,
+          });
+        }
+      });
+      this.normalizeFocalObject(handClone, 2.65);
+      if (this.fallbackSilhouette) {
+        this.silhouetteGroup.remove(this.fallbackSilhouette);
+        this.fallbackSilhouette.traverse((c) => {
+          const m = c as THREE.Mesh;
+          if (m.geometry) m.geometry.dispose();
+        });
+        this.fallbackSilhouette = null;
+      }
+      this.loadedSilhouetteClone = handClone;
+      this.silhouetteGroup.add(handClone);
+    }
+
     if (vault.models.glassShards && !this.loadedShardsClone) {
       const clone = vault.models.glassShards.clone();
-      const focalHand = clone.getObjectByName('CrimsonFocalSilhouette');
-
-      if (focalHand) {
-        clone.remove(focalHand);
-        focalHand.traverse((child) => {
-          const mesh = child as THREE.Mesh;
-          if (mesh.isMesh) {
-            mesh.material = this.bustPbrMat;
-          }
-        });
-        this.normalizeFocalObject(focalHand);
-        if (this.fallbackSilhouette) {
-          this.silhouetteGroup.remove(this.fallbackSilhouette);
-          this.fallbackSilhouette.traverse((c) => {
-            const m = c as THREE.Mesh;
-            if (m.geometry) m.geometry.dispose();
-          });
-          this.fallbackSilhouette = null;
-        }
-        this.loadedSilhouetteClone = new THREE.Group();
-        this.loadedSilhouetteClone.add(focalHand);
-        this.silhouetteGroup.add(this.loadedSilhouetteClone);
-      } else if (vault.models.loaderHandMonolith && !this.loadedSilhouetteClone) {
-        const handClone = vault.models.loaderHandMonolith.clone();
-        handClone.traverse((child) => {
-          const mesh = child as THREE.Mesh;
-          if (mesh.isMesh) {
-            mesh.material = this.bustPbrMat;
-          }
-        });
-        this.normalizeFocalObject(handClone);
-        if (this.fallbackSilhouette) {
-          this.silhouetteGroup.remove(this.fallbackSilhouette);
-          this.fallbackSilhouette.traverse((c) => {
-            const m = c as THREE.Mesh;
-            if (m.geometry) m.geometry.dispose();
-          });
-          this.fallbackSilhouette = null;
-        }
-        this.loadedSilhouetteClone = handClone;
-        this.silhouetteGroup.add(handClone);
-      }
 
       this.shardEntries.length = 0;
       let idx = 0;
@@ -407,7 +399,14 @@ export class Stage2CrimsonGlass {
     this.smoothParallaxX += (pointerNdcX - this.smoothParallaxX) * lerpFactor;
     this.smoothParallaxY += (pointerNdcY - this.smoothParallaxY) * lerpFactor;
 
-    const localT = Math.max(0, Math.min(1, (progress - 0.16) / 0.2));
+    const localT = Math.max(0, Math.min(1, (progress - 0.16) / 0.17));
+
+    const curlDrive = Math.min(1, localT * 0.65 + Math.min(0.45, Math.abs(velocity) * 0.55));
+    for (let i = 0; i < this.fingerBones.length; i++) {
+      const fb = this.fingerBones[i];
+      fb.bone.rotation.x =
+        fb.baseRotX + 0.08 + curlDrive * 0.22 + Math.sin(elapsed * 1.4 + fb.idx * 0.45) * 0.04;
+    }
 
     this.curtainMat.uniforms.uTime.value = elapsed;
     (this.curtainMat.uniforms.uPointer.value as THREE.Vector2).set(
@@ -419,12 +418,12 @@ export class Stage2CrimsonGlass {
 
     this.silhouetteGroup.rotation.y = Math.sin(elapsed * 0.38) * 0.22 + this.smoothParallaxX * 0.28;
     this.silhouetteGroup.rotation.x = -this.smoothParallaxY * 0.14;
-    this.silhouetteGroup.position.y = -0.04 + Math.sin(elapsed * 0.9) * 0.05;
+    this.silhouetteGroup.position.y = -0.14 + Math.sin(elapsed * 0.9) * 0.05;
 
-    this.camera.position.z = 5.45 - localT * 0.9;
-    this.camera.position.x = this.smoothParallaxX * 0.28;
-    this.camera.position.y = this.smoothParallaxY * 0.18;
-    this.camera.lookAt(0, 0.05, -0.4);
+    this.camera.position.z = 4.9 - localT * 1.1;
+    this.camera.position.x = this.smoothParallaxX * 0.26;
+    this.camera.position.y = this.smoothParallaxY * 0.16;
+    this.camera.lookAt(0, 0.02, -0.35);
 
     // 1. Render background crimson velvet + sculpted focal silhouette into sceneFBO
     renderer.setRenderTarget(this.sceneFBO);

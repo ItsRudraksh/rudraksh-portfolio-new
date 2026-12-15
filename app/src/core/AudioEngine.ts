@@ -39,6 +39,7 @@ export class AudioEngine {
 
   private sources: AudioScheduledSourceNode[] = [];
   private noiseBuffer: AudioBuffer | null = null;
+  private pluckStep = 0;
 
   public isAudioEnabled(): boolean {
     return this.enabled;
@@ -252,12 +253,12 @@ export class AudioEngine {
     const absVel = Math.min(1, Math.abs(velocity));
     const pSpeed = Math.min(1, pointerSpeed);
 
-    // Crossfaded stage weights
-    const w1 = 1 - smoothstep(0.11, 0.19, progress);
-    const w2 = smoothstep(0.12, 0.20, progress) * (1 - smoothstep(0.32, 0.39, progress));
-    const w3 = smoothstep(0.32, 0.40, progress) * (1 - smoothstep(0.52, 0.59, progress));
-    const w4 = smoothstep(0.52, 0.60, progress) * (1 - smoothstep(0.69, 0.76, progress));
-    const w5 = smoothstep(0.69, 0.78, progress);
+    // Crossfaded stage weights aligned to [0.16, 0.33, 0.52, 0.66]
+    const w1 = 1 - smoothstep(0.13, 0.19, progress);
+    const w2 = smoothstep(0.13, 0.19, progress) * (1 - smoothstep(0.30, 0.36, progress));
+    const w3 = smoothstep(0.30, 0.36, progress) * (1 - smoothstep(0.49, 0.55, progress));
+    const w4 = smoothstep(0.49, 0.55, progress) * (1 - smoothstep(0.63, 0.69, progress));
+    const w5 = smoothstep(0.63, 0.71, progress);
 
     if (this.frostGain && this.frostFilter) {
       this.frostGain.gain.setTargetAtTime(w1 * (0.08 + pSpeed * 0.32 + absVel * 0.15), now, 0.05);
@@ -276,7 +277,7 @@ export class AudioEngine {
     }
 
     if (this.portalGain && this.portalFilter && this.portalOsc) {
-      const portalLocal = Math.max(0, Math.min(1, (progress - 0.56) / 0.16));
+      const portalLocal = Math.max(0, Math.min(1, (progress - 0.52) / 0.14));
       const sweep = Math.sin(portalLocal * Math.PI);
       this.portalGain.gain.setTargetAtTime(w4 * (0.18 + sweep * 0.34 + absVel * 0.22), now, 0.05);
       this.portalFilter.frequency.setTargetAtTime(140 + sweep * 1620 + absVel * 400, now, 0.05);
@@ -320,6 +321,148 @@ export class AudioEngine {
     g.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.19);
+  }
+
+  public playWaterPluck(): void {
+    if (!this.enabled || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    const notes = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99];
+    const freq = notes[this.pluckStep++ % notes.length];
+    const now = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    const overtone = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    const gOver = this.ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    overtone.type = 'sine';
+    overtone.frequency.setValueAtTime(freq * 2.0, now);
+
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.14, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+
+    gOver.gain.setValueAtTime(0.0001, now);
+    gOver.gain.linearRampToValueAtTime(0.045, now + 0.004);
+    gOver.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+
+    osc.connect(g);
+    overtone.connect(gOver);
+    g.connect(this.masterGain);
+    gOver.connect(this.masterGain);
+    osc.start(now);
+    overtone.start(now);
+    osc.stop(now + 0.44);
+    overtone.stop(now + 0.18);
+  }
+
+  public playToyFeedback(projectId: string): void {
+    if (!this.enabled || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+
+    if (projectId === 'cadence') {
+      // Tactile mechanical switch thock
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(75, now + 0.045);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.22, now + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.07);
+
+      if (this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1650, now);
+        bp.Q.setValueAtTime(2.5, now);
+        const ng = this.ctx.createGain();
+        ng.gain.setValueAtTime(0.0001, now);
+        ng.gain.linearRampToValueAtTime(0.16, now + 0.002);
+        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+        src.connect(bp);
+        bp.connect(ng);
+        ng.connect(this.masterGain);
+        src.start(now, Math.random() * 0.8, 0.04);
+      }
+      return;
+    }
+
+    if (projectId === 'vinyldeck') {
+      // Warm 33.33 RPM cue tone
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(196, now);
+      osc.frequency.exponentialRampToValueAtTime(293.66, now + 0.18);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.15, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.36);
+      return;
+    }
+
+    if (projectId === 'sketchsql') {
+      // Twin-step data conduit pulse
+      const freqs = [440, 659.25, 880];
+      freqs.forEach((f, idx) => {
+        if (!this.ctx || !this.masterGain) return;
+        const t0 = now + idx * 0.045;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t0);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(0.09, t0 + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.start(t0);
+        osc.stop(t0 + 0.13);
+      });
+      return;
+    }
+
+    if (projectId === 'voxa') {
+      // Acoustic formant chime
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(329.63, now);
+      osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.24);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.13, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.37);
+      return;
+    }
+
+    // Default (kinema / unilens): crisp harmonic chime
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(projectId === 'kinema' ? 523.25 : 587.33, now);
+    osc.frequency.exponentialRampToValueAtTime(projectId === 'kinema' ? 987.77 : 880, now + 0.14);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.13, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.3);
   }
 
   public dispose(): void {

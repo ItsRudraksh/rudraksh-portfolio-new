@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import fullscreenVert from '../shaders/fullscreen.vert.glsl';
 import trailFrag from '../shaders/trail.frag.glsl';
 import frostFrag from '../shaders/frost.frag.glsl';
@@ -48,7 +49,8 @@ export class Stage1FrostGate {
   private readonly monolithMat: THREE.ShaderMaterial;
   private readonly monolithRoot = new THREE.Group();
   private fallbackMonolithGroup: THREE.Group | null = null;
-  private loadedMonolithClone: THREE.Group | null = null;
+  private loadedMonolithClone: THREE.Object3D | null = null;
+  private readonly fingerBones: Array<{ bone: THREE.Bone; baseRotX: number; idx: number }> = [];
   private readonly scratchBox = new THREE.Box3();
   private readonly scratchCenter = new THREE.Vector3();
   private readonly scratchSize = new THREE.Vector3();
@@ -317,15 +319,26 @@ export class Stage1FrostGate {
     }
 
     if (vault.models.loaderHandMonolith && !this.loadedMonolithClone) {
-      const clone = vault.models.loaderHandMonolith.clone();
+      const clone = SkeletonUtils.clone(vault.models.loaderHandMonolith);
+      this.fingerBones.length = 0;
+      let boneIdx = 0;
       clone.traverse((child) => {
         const mesh = child as THREE.Mesh;
         if (mesh.isMesh) {
           mesh.material = this.monolithMat;
+          mesh.frustumCulled = false;
+        }
+        if ((child as THREE.Bone).isBone && /^(thumb|index|middle|ring|pinky)_0[1-3]/i.test(child.name)) {
+          const bone = child as THREE.Bone;
+          this.fingerBones.push({
+            bone,
+            baseRotX: bone.rotation.x,
+            idx: boneIdx++,
+          });
         }
       });
 
-      // Normalize bounding height & center so upgraded CC0 marble bust frames heroically
+      // Normalize bounding height & center so rigged anatomical hand frames heroically
       clone.updateMatrixWorld(true);
       this.scratchBox.setFromObject(clone);
       this.scratchBox.getSize(this.scratchSize);
@@ -438,11 +451,18 @@ export class Stage1FrostGate {
     this.monolithMat.uniforms.uTime.value = elapsed;
     this.backdropMat.uniforms.uTime.value = elapsed;
 
-    this.monolithRoot.position.y = -0.22 + Math.sin(elapsed * 1.15) * 0.06;
-    this.monolithRoot.rotation.y = Math.sin(elapsed * 0.42) * 0.28 + pointerNdcX * 0.32;
-    this.monolithRoot.rotation.x = Math.sin(elapsed * 0.6) * 0.05 - pointerNdcY * 0.16;
+    const curlDrive = Math.min(1, this.meltRatio * 0.65 + localT * 0.55);
+    for (let i = 0; i < this.fingerBones.length; i++) {
+      const fb = this.fingerBones[i];
+      fb.bone.rotation.x =
+        fb.baseRotX + 0.08 + curlDrive * 0.22 + Math.sin(elapsed * 1.4 + fb.idx * 0.45) * 0.04;
+    }
 
-    this.innerCam.position.z = 4.55 - localT * 1.85;
+    this.monolithRoot.position.y = -0.18 + Math.sin(elapsed * 1.15) * 0.05;
+    this.monolithRoot.rotation.y = Math.sin(elapsed * 0.42) * 0.24 + pointerNdcX * 0.3;
+    this.monolithRoot.rotation.x = Math.sin(elapsed * 0.6) * 0.05 - pointerNdcY * 0.15;
+
+    this.innerCam.position.z = 4.55 - localT * 1.95;
     this.innerCam.position.x = pointerNdcX * 0.18;
     this.innerCam.position.y = 0.04 + pointerNdcY * 0.12;
     this.innerCam.lookAt(0, 0.02, 0);

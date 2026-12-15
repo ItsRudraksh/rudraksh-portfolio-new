@@ -6,8 +6,8 @@ export class VirtualScroll {
   public target = 0;
   public current = 0;
   public velocity = 0;
-  private readonly lambda = 7.5;
-  private readonly sensitivity = 0.00042;
+  private readonly lambda = 6.2;
+  private readonly sensitivity = 0.00020;
   private touchStartY = 0;
   private touchInsideScrollable = false;
 

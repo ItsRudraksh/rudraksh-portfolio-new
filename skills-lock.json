@@ -1,5 +1,13 @@
 {
   "skills": {
+    "antislop-copywriting": {
+      "commit": "823aa67efe896817bc6699769dd778f0dea04059",
+      "computedHash": "a962d0633adffc3dd03737c03c5d6ff0e4b77a13106752fd223849303130b0bd",
+      "installMode": "copy",
+      "skillPath": "skills/antislop-copywriting/SKILL.md",
+      "source": "miqdadbadjuber/anti-slop",
+      "sourceType": "github"
+    },
     "better-typography": {
       "commit": "f8457b0f6c786ae1342d20ecd85ef8e332d652a2",
       "computedHash": "e8ef58f4e0cefdd8861cda30d3b1fc69907ee6144a00be398843b76a0962d17e",
@@ -56,12 +64,28 @@
       "source": "EL4CTEO/blender-skills",
       "sourceType": "github"
     },
+    "humanizer": {
+      "commit": "a7d8ee075f06e624024beac0d4485b179a5e16ab",
+      "computedHash": "5b1f74c933f91161808a82179bbd2b93b2d352c7275ca04e74bd4d691651a6ab",
+      "installMode": "copy",
+      "skillPath": "SKILL.md",
+      "source": "blader/humanizer",
+      "sourceType": "github"
+    },
     "playwright-cli": {
       "commit": "d959ce0253a77c2d3762a7d723991c27b42911b4",
       "computedHash": "96f6387ae279535deef88f8cb397c60b5bc4a3902c7f987e1b44920f746cd277",
       "installMode": "copy",
       "skillPath": "skills/playwright-cli/SKILL.md",
       "source": "microsoft/playwright-cli",
+      "sourceType": "github"
+    },
+    "stop-slop": {
+      "commit": "8da1f030185bdfe8471220585162991eaeb970e9",
+      "computedHash": "02a5b429945020ed8a5ed4024d57384258c2596f09ab42c3e7498a8a43ec1c36",
+      "installMode": "copy",
+      "skillPath": "SKILL.md",
+      "source": "hardikpandya/stop-slop",
       "sourceType": "github"
     },
     "threejs-performance": {
@@ -86,6 +110,14 @@
       "installMode": "copy",
       "skillPath": "skills/threejs-shaders/SKILL.md",
       "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "ux-writing": {
+      "commit": "98cacde4ba2dd10ed28df43a8d53eef1e321c539",
+      "computedHash": "6de71e9765142c33f55389eb1f4dd73cd08cb562b24167634878da1b5d2ad91c",
+      "installMode": "copy",
+      "skillPath": "SKILL.md",
+      "source": "content-designer/ux-writing-skill",
       "sourceType": "github"
     },
     "viewport-audit": {

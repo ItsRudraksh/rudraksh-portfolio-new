@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SignalZeroHud } from '@/components/hud';
-import type { EngineTelemetry, SignalZeroEngineAPI } from '@/types/signalZero';
+import type {
+  EngineTelemetry,
+  SignalZeroEngineAPI,
+  SkyMode,
+} from '@/types/signalZero';
 import { createSignalZeroEngine } from '@/webgl/SignalZeroEngine';
 
 const INITIAL_TELEMETRY: EngineTelemetry = {
@@ -13,10 +17,14 @@ const INITIAL_TELEMETRY: EngineTelemetry = {
   dpr: 1,
   hoveredProjectId: null,
   selectedProjectId: null,
+  spireOpen: false,
+  skyMode: 'day',
   cursorMode: 'wipe_frost',
   assetsReady: false,
   loadProgress: 0,
   landmarkMarkers: [],
+  spireMarker: { x: 0, y: 0, visible: false },
+  activePavilionAnchor: { x: 0, y: 0, visible: false },
 };
 
 export default function App() {
@@ -62,11 +70,23 @@ export default function App() {
     engineRef.current?.selectProject(projectId);
   }, []);
 
+  const handleOpenSpire = useCallback((open: boolean) => {
+    engineRef.current?.setSpireOpen?.(open);
+  }, []);
+
+  const handleSetSkyMode = useCallback((mode: SkyMode | null) => {
+    engineRef.current?.setSkyMode?.(mode);
+  }, []);
+
+  const handleTriggerToy = useCallback((projectId: string) => {
+    engineRef.current?.triggerPavilionToy?.(projectId);
+  }, []);
+
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#050a08] text-[#f4f8f5]">
       <div
         ref={hostRef}
-        aria-label="SIGNAL ZERO interactive 3D canvas"
+        aria-label="Rudraksh Kapoor interactive 3D portfolio"
         className="fixed inset-0 z-0 h-full w-full"
       />
       <SignalZeroHud
@@ -76,6 +96,9 @@ export default function App() {
         onJumpToStage={handleJumpToStage}
         onJumpToProgress={handleJumpToProgress}
         onSelectProject={handleSelectProject}
+        onOpenSpire={handleOpenSpire}
+        onSetSkyMode={handleSetSkyMode}
+        onTriggerToy={handleTriggerToy}
       />
     </main>
   );

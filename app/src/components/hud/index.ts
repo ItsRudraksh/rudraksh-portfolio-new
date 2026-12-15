@@ -6,6 +6,14 @@ export {
 } from './StageTitleOverlay';
 export { CitadelMarkers, type CitadelMarkersProps } from './CitadelMarkers';
 export { CommandDock, type CommandDockProps } from './CommandDock';
-export { ProjectDrawer, type ProjectDrawerProps } from './ProjectDrawer';
+export {
+  DiegeticInspector,
+  type DiegeticInspectorProps,
+} from './DiegeticInspector';
+export {
+  FoundryHallModal,
+  type FoundryHallModalProps,
+} from './FoundryHallModal';
+export { SkyDial, type SkyDialProps } from './SkyDial';
 export { ReticleCursor, type ReticleCursorProps } from './ReticleCursor';
 export { SignalZeroHud, type SignalZeroHudProps } from './SignalZeroHud';

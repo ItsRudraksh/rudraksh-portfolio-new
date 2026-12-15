@@ -7,6 +7,7 @@ import {
   type CursorMode,
   type EngineTelemetry,
   type SignalZeroEngineAPI,
+  type SkyMode,
 } from '../types/signalZero';
 import type { SignalZeroDebugHandle } from '../vite-env.d';
 import { AssetVault } from './AssetVault';
@@ -28,8 +29,8 @@ interface RenderSchedule {
   blend: number;
 }
 
-const TRANSITION_HALF = 0.028;
-const STAGE_BOUNDARIES = [0.16, 0.36, 0.56, 0.72];
+const TRANSITION_HALF = 0.012;
+const STAGE_BOUNDARIES = [0.16, 0.33, 0.52, 0.66];
 
 function computeStageIndex(progress: number): number {
   for (let i = 0; i < SIGNAL_ZERO_STAGES.length; i++) {
@@ -134,6 +135,9 @@ export function createSignalZeroEngine(
   let pointerDownClientY = 0;
   let lastPointerEventMs = 0;
   let hasSeenPointer = false;
+  let lastDragRippleMs = 0;
+  let opticalPulseTimer = 0;
+  let prevPrimaryStage = 0;
 
   const schedule: RenderSchedule = { stageA: 0, stageB: 0, blend: 0 };
 
@@ -148,16 +152,22 @@ export function createSignalZeroEngine(
     dpr: initialDpr,
     hoveredProjectId: null,
     selectedProjectId: null,
+    spireOpen: false,
+    skyMode: 'day',
     cursorMode: 'wipe_frost',
     assetsReady: false,
     loadProgress: 0,
     landmarkMarkers: stage5.screenMarkers,
+    spireMarker: stage5.spireMarker,
+    activePavilionAnchor: stage5.activePavilionAnchor,
   };
 
   let lastEmitMs = 0;
   let lastEmittedStage = -1;
   let lastEmittedHover: string | null = null;
   let lastEmittedSelect: string | null = null;
+  let lastEmittedSpire = false;
+  let lastEmittedSky: SkyMode = 'day';
   let lastEmittedCursor: CursorMode | null = null;
   let lastEmittedReady = false;
   let lastEmittedLoad = -1;
@@ -165,6 +175,8 @@ export function createSignalZeroEngine(
   const buildSnapshot = (): EngineTelemetry => ({
     ...telemetry,
     landmarkMarkers: stage5.screenMarkers.map((m) => ({ ...m })),
+    spireMarker: { ...stage5.spireMarker },
+    activePavilionAnchor: { ...stage5.activePavilionAnchor },
   });
 
   const emitTelemetry = (force = false) => {
@@ -173,17 +185,21 @@ export function createSignalZeroEngine(
       telemetry.stageIndex !== lastEmittedStage ||
       telemetry.hoveredProjectId !== lastEmittedHover ||
       telemetry.selectedProjectId !== lastEmittedSelect ||
+      telemetry.spireOpen !== lastEmittedSpire ||
+      telemetry.skyMode !== lastEmittedSky ||
       telemetry.cursorMode !== lastEmittedCursor ||
       telemetry.assetsReady !== lastEmittedReady ||
       telemetry.loadProgress !== lastEmittedLoad;
 
-    const minInterval = telemetry.progress >= 0.7 ? 16 : 45;
+    const minInterval = telemetry.progress >= 0.66 ? 16 : 45;
     if (!force && !discreteChanged && now - lastEmitMs < minInterval) return;
 
     lastEmitMs = now;
     lastEmittedStage = telemetry.stageIndex;
     lastEmittedHover = telemetry.hoveredProjectId;
     lastEmittedSelect = telemetry.selectedProjectId;
+    lastEmittedSpire = telemetry.spireOpen;
+    lastEmittedSky = telemetry.skyMode;
     lastEmittedCursor = telemetry.cursorMode;
     lastEmittedReady = telemetry.assetsReady;
     lastEmittedLoad = telemetry.loadProgress;
@@ -264,11 +280,29 @@ export function createSignalZeroEngine(
     updatePointerFromEvent(e);
 
     const onCanvas = e.target === canvas || e.target === container;
-    const isCitadel = virtualScroll.current >= 0.7 && onCanvas;
+    const isCitadel = virtualScroll.current >= 0.66 && onCanvas;
     const prevHover = stage5.hoveredProjectId;
+    const prevHoverSpire = stage5.hoveredSpire;
     const nextHover = stage5.raycastHover(pointerNdcX, pointerNdcY, isCitadel);
-    if (nextHover && nextHover !== prevHover) {
+    if ((nextHover && nextHover !== prevHover) || (stage5.hoveredSpire && !prevHoverSpire)) {
       audio.playHoverChime();
+    }
+
+    if (
+      isCitadel &&
+      pointerDown &&
+      !stage5.spireOpen &&
+      !nextHover &&
+      !stage5.hoveredSpire &&
+      e.target === canvas
+    ) {
+      const now = performance.now();
+      if (now - lastDragRippleMs > 180) {
+        if (stage5.triggerOceanRippleAt(pointerNdcX, pointerNdcY)) {
+          lastDragRippleMs = now;
+          audio.playWaterPluck();
+        }
+      }
     }
   };
 
@@ -290,13 +324,24 @@ export function createSignalZeroEngine(
     const dragDist = Math.hypot(e.clientX - pointerDownClientX, e.clientY - pointerDownClientY);
     if (dragDist >= 7) return;
 
-    if (virtualScroll.current >= 0.7) {
-      const picked = stage5.pickAt(pointerNdcX, pointerNdcY);
-      if (picked) {
-        api.selectProject(picked);
+    if (virtualScroll.current >= 0.66) {
+      const picked = stage5.pickTargetAt(pointerNdcX, pointerNdcY);
+      if (picked?.type === 'spire') {
+        api.setSpireOpen(!stage5.spireOpen);
         audio.playClickChime();
+      } else if (picked?.type === 'project') {
+        if (stage5.selectedProjectId === picked.id) {
+          api.triggerPavilionToy(picked.id);
+        } else {
+          api.selectProject(picked.id);
+          audio.playClickChime();
+        }
       } else if (stage5.selectedProjectId !== null) {
         api.selectProject(null);
+      } else if (stage5.spireOpen) {
+        api.setSpireOpen(false);
+      } else if (stage5.triggerOceanRippleAt(pointerNdcX, pointerNdcY)) {
+        audio.playWaterPluck();
       }
     }
   };
@@ -389,7 +434,7 @@ export function createSignalZeroEngine(
           currHeight,
           pointerNdcX,
           pointerNdcY,
-          t >= 0.7
+          t >= 0.66
         );
         break;
     }
@@ -415,19 +460,40 @@ export function createSignalZeroEngine(
     const pointerActive = pointerMoved || pointerDown || nowMs - lastPointerEventMs < 60;
     resolveRenderSchedule(t, schedule);
 
+    // Trigger 280ms optical continuity pulse when crossing stage handoff boundaries
+    const primaryStage = schedule.blend > 0.5 ? schedule.stageB : schedule.stageA;
+    if (primaryStage !== prevPrimaryStage) {
+      prevPrimaryStage = primaryStage;
+      opticalPulseTimer = 0.28;
+    }
+    if (opticalPulseTimer > 0) {
+      opticalPulseTimer = Math.max(0, opticalPulseTimer - dt);
+    }
+
+    let boundaryPulse = 0;
+    for (let i = 0; i < STAGE_BOUNDARIES.length; i++) {
+      const distB = (t - STAGE_BOUNDARIES[i]) / 0.014;
+      const g = Math.exp(-distB * distB);
+      if (g > boundaryPulse) boundaryPulse = g;
+    }
+    const timerPulse = opticalPulseTimer > 0 ? Math.sin((opticalPulseTimer / 0.28) * Math.PI) : 0;
+    const opticalPulse = Math.min(1, Math.max(boundaryPulse * 0.85, timerPulse));
+
     renderStage(schedule.stageA, stageFboA, t, vel, dt, pointerActive);
     if (schedule.blend > 0.001 && schedule.stageB !== schedule.stageA) {
       renderStage(schedule.stageB, stageFboB, t, vel, dt, pointerActive);
     }
 
-    // Controlled warm-daylight exposure ramp in Stage 4 into Stage 5 (scaled in HDR composite)
-    const exposure = t >= 0.56 && t <= 0.78 ? stage4.getExposure(t) : t > 0.78 ? 1.1 : 1.08;
+    // Controlled warm-daylight exposure ramp in Stage 4 into Stage 5 + optical boundary lift
+    const baseExposure = t >= 0.52 && t <= 0.72 ? stage4.getExposure(t) : t > 0.72 ? 1.1 : 1.08;
+    const exposure = baseExposure + opticalPulse * 0.14;
 
-    const vignette = THREE.MathUtils.lerp(0.36, 0.14, smoothstep(0.68, 0.78, t));
+    const vignette = THREE.MathUtils.lerp(0.36, 0.14, smoothstep(0.62, 0.72, t));
     const warpCa =
-      t >= 0.56 && t <= 0.74
-        ? Math.sin(((t - 0.56) / 0.18) * Math.PI) * (0.012 + Math.abs(vel) * 0.025)
-        : Math.abs(vel) * 0.008;
+      (t >= 0.52 && t <= 0.68
+        ? Math.sin(((t - 0.52) / 0.16) * Math.PI) * (0.012 + Math.abs(vel) * 0.025)
+        : Math.abs(vel) * 0.008) +
+      opticalPulse * 0.032;
 
     compositePass.render(
       renderer,
@@ -437,13 +503,17 @@ export function createSignalZeroEngine(
       dt,
       vignette,
       warpCa,
-      exposure
+      exposure,
+      opticalPulse
     );
 
     const stageIdx = computeStageIndex(t);
     const hoveredId = stageIdx >= 4 ? stage5.hoveredProjectId : null;
+    const hoveredSpire = stageIdx >= 4 && stage5.hoveredSpire;
     const cursorMode: CursorMode =
-      stageIdx >= 4 && hoveredId ? 'inspect_building' : SIGNAL_ZERO_STAGES[stageIdx].defaultCursor;
+      stageIdx >= 4 && (hoveredId || hoveredSpire)
+        ? 'inspect_building'
+        : SIGNAL_ZERO_STAGES[stageIdx].defaultCursor;
 
     telemetry.progress = t;
     telemetry.targetProgress = virtualScroll.target;
@@ -454,6 +524,8 @@ export function createSignalZeroEngine(
     telemetry.dpr = adaptiveQuality.getDpr();
     telemetry.hoveredProjectId = hoveredId;
     telemetry.selectedProjectId = stage5.selectedProjectId;
+    telemetry.spireOpen = stage5.spireOpen;
+    telemetry.skyMode = stage5.currentSkyMode;
     telemetry.cursorMode = cursorMode;
 
     audio.update(t, vel, pointerSpeed, stage3.currentBurnProgress);
@@ -483,8 +555,26 @@ export function createSignalZeroEngine(
     },
     selectProject: (projectId: string | null) => {
       stage5.selectProject(projectId);
-      telemetry.selectedProjectId = projectId;
+      telemetry.selectedProjectId = stage5.selectedProjectId;
+      telemetry.spireOpen = stage5.spireOpen;
       emitTelemetry(true);
+    },
+    setSpireOpen: (open: boolean) => {
+      stage5.setSpireOpen(open);
+      telemetry.spireOpen = stage5.spireOpen;
+      telemetry.selectedProjectId = stage5.selectedProjectId;
+      emitTelemetry(true);
+    },
+    setSkyMode: (mode: SkyMode | null) => {
+      stage5.setSkyMode(mode);
+      if (mode !== null) {
+        telemetry.skyMode = mode;
+      }
+      emitTelemetry(true);
+    },
+    triggerPavilionToy: (projectId: string) => {
+      stage5.triggerPavilionToy(projectId);
+      audio.playToyFeedback(projectId);
     },
     setAudioEnabled: (enabled: boolean) => audio.setAudioEnabled(enabled),
     isAudioEnabled: () => audio.isAudioEnabled(),
@@ -527,6 +617,9 @@ export function createSignalZeroEngine(
     jumpToProgress: (p: number) => api.jumpToProgress(p, true),
     jumpToStage: (stageIndex: number) => api.jumpToStage(stageIndex, true),
     inspectProject: (projectId: string | null) => api.selectProject(projectId),
+    setSpireOpen: (open: boolean) => api.setSpireOpen(open),
+    setSkyMode: (mode: SkyMode | null) => api.setSkyMode(mode),
+    triggerPavilionToy: (projectId: string) => api.triggerPavilionToy(projectId),
     getState: () => ({
       progress: telemetry.progress,
       targetProgress: telemetry.targetProgress,
@@ -534,6 +627,8 @@ export function createSignalZeroEngine(
       stageIndex: telemetry.stageIndex,
       meltRatio: telemetry.meltRatio,
       selectedProjectId: telemetry.selectedProjectId,
+      spireOpen: telemetry.spireOpen,
+      skyMode: telemetry.skyMode,
       fps: telemetry.fps,
       dpr: telemetry.dpr,
       assetsReady: telemetry.assetsReady,

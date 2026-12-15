@@ -35,7 +35,7 @@ export function CommandDock({
 
   const items: FloatingDockItem[] = [
     {
-      title: 'Frost Gate',
+      title: 'Behind the Glass',
       icon: <Snowflake className="h-full w-full" />,
       href: '#frost-gate',
       active: stageIndex === 0,
@@ -45,7 +45,7 @@ export function CommandDock({
       },
     },
     {
-      title: 'Crimson Glass',
+      title: 'Through the Prism',
       icon: <Gem className="h-full w-full" />,
       href: '#crimson-refraction',
       active: stageIndex === 1,
@@ -55,7 +55,7 @@ export function CommandDock({
       },
     },
     {
-      title: 'Blueprint Burn',
+      title: 'Drafting Bay',
       icon: <Flame className="h-full w-full" />,
       href: '#blueprint-burn',
       active: stageIndex === 2,
@@ -65,7 +65,7 @@ export function CommandDock({
       },
     },
     {
-      title: 'Citadel',
+      title: 'Workshop Island',
       icon: <Compass className="h-full w-full" />,
       href: '#citadel-world',
       active: stageIndex >= 4,
@@ -101,7 +101,7 @@ export function CommandDock({
 
   return (
     <nav
-      aria-label="Command Dock"
+      aria-label="Quick navigation dock"
       className={cn(
         'pointer-events-auto fixed right-4 bottom-4 z-30 md:right-auto md:bottom-5 md:left-1/2 md:-translate-x-1/2',
         stageIndex === 5 && 'hidden md:block'

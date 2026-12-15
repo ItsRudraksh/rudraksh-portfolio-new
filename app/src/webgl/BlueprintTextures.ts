@@ -213,15 +213,15 @@ function drawRustSmtc(ctx: CanvasRenderingContext2D, w: number, h: number) {
   });
 }
 
-function drawWebglPipeline(ctx: CanvasRenderingContext2D, w: number, h: number) {
-  drawBlueprintGrid(ctx, w, h, 'SIGNAL // ZERO — RENDER GRAPH', '120HZ FBO');
+function drawSarvBatchPipeline(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  drawBlueprintGrid(ctx, w, h, 'SARV BIO LABS // BATCH AUDIT', 'PGSQL + JOOQ');
 
   const nodes = [
-    { x: 48, y: 110, w: 155, title: 'TRAIL FBO', sub: '256x256 Ping-Pong' },
-    { x: 235, y: 110, w: 155, title: 'SCENE FBO', sub: 'RGBA16F Linear' },
-    { x: 422, y: 110, w: 155, title: 'FBM BURN', sub: 'Early Discard LUT' },
-    { x: 140, y: 245, w: 170, title: 'PORTAL SHATTER', sub: 'FOV 45 -> 76 -> 40' },
-    { x: 345, y: 245, w: 195, title: 'ACES COMPOSITE', sub: 'Grain 2.5% + SRGB' },
+    { x: 48, y: 110, w: 155, title: 'BATCH QUEUE', sub: '5 Workflow States' },
+    { x: 235, y: 110, w: 155, title: 'JOOQ + PGSQL', sub: 'Dry-Run Reconcile' },
+    { x: 422, y: 110, w: 155, title: 'QA SIGN-OFF', sub: 'Streaming CSV Audit' },
+    { x: 140, y: 245, w: 170, title: 'SPRING BOOT ERP', sub: 'ZK / REST Bridge' },
+    { x: 345, y: 245, w: 195, title: 'EXPO PORTAL', sub: 'welcome.sarvbiolabs.com' },
   ];
 
   nodes.forEach((n) => {
@@ -266,7 +266,7 @@ function drawWebglPipeline(ctx: CanvasRenderingContext2D, w: number, h: number) 
 
   ctx.fillStyle = '#d8f3ea';
   ctx.font = '400 12px "JetBrains Mono", monospace';
-  ctx.fillText('ZERO PER-FRAME ALLOCATIONS // LAMBDA = 7.5 // ADAPTIVE DPR [1.0..2.0]', 48, h - 42);
+  ctx.fillText('MYSQL -> POSTGRESQL MIGRATION // STREAMING AUDIT EXPORTS', 48, h - 42);
 }
 
 function drawCadenceAcoustics(ctx: CanvasRenderingContext2D, w: number, h: number) {
@@ -550,7 +550,7 @@ export function createBlueprintTextures(renderer: THREE.WebGLRenderer): Blueprin
     drawSqlGraph,
     drawGlslOptics,
     drawRustSmtc,
-    drawWebglPipeline,
+    drawSarvBatchPipeline,
     drawCadenceAcoustics,
     drawKinemaGlobe,
     drawVoxaTtsGraph,

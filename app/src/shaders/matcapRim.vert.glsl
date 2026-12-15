@@ -1,11 +1,19 @@
 precision highp float;
 
+#include <skinning_pars_vertex>
+
 varying vec3 vNormalView;
 varying vec3 vViewDir;
 
 void main() {
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  #include <beginnormal_vertex>
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+  #include <begin_vertex>
+  #include <skinning_vertex>
+
+  vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
   vViewDir = normalize(-mvPosition.xyz);
-  vNormalView = normalize(normalMatrix * normal);
+  vNormalView = normalize(normalMatrix * objectNormal);
   gl_Position = projectionMatrix * mvPosition;
 }

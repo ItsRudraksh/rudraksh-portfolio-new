@@ -48,6 +48,7 @@ export class PostCompositePass {
         uBlend: { value: 0 },
         uWarpAberration: { value: 0 },
         uExposure: { value: 1.08 },
+        uOpticalPulse: { value: 0 },
       },
       vertexShader: fullscreenVert,
       fragmentShader: compositeFrag,
@@ -110,13 +111,15 @@ export class PostCompositePass {
     dt: number,
     vignetteStrength: number,
     warpAberration: number,
-    exposure: number
+    exposure: number,
+    opticalPulse = 0
   ): void {
     this.material.uniforms.tStageA.value = texA;
     this.material.uniforms.tStageB.value = texB;
     this.material.uniforms.uBlend.value = blend;
     this.material.uniforms.uWarpAberration.value = warpAberration;
     this.material.uniforms.uExposure.value = exposure;
+    this.material.uniforms.uOpticalPulse.value = opticalPulse;
 
     this.vignetteEffect.darkness = vignetteStrength;
 

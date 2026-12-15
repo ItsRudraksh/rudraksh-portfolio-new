@@ -31,28 +31,28 @@ export function HudTopBar({
 
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:gap-4 sm:px-6 sm:pt-5">
-      {/* Edge-less atmospheric top-left corner scrim for WCAG AA+ contrast over bright frost/sky */}
+      {/* Edge-less atmospheric top-left corner scrim for contrast over bright frost/sky */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed top-0 left-0 -z-10 h-44 w-80 sm:h-52 sm:w-[440px]"
         style={{
           background:
-            'radial-gradient(ellipse 80% 75% at 0% 0%, rgba(5, 10, 8, 0.46) 0%, rgba(5, 10, 8, 0.16) 48%, rgba(5, 10, 8, 0) 92%)',
+            'radial-gradient(ellipse 80% 75% at 0% 0%, rgba(5, 10, 8, 0.72) 0%, rgba(5, 10, 8, 0.28) 52%, rgba(5, 10, 8, 0) 94%)',
         }}
       />
 
-      {/* Top-Left Frameless Editorial Wordmark */}
+      {/* Top-Left Frameless Wordmark */}
       <button
         type="button"
         onClick={() => onJumpToStage(0)}
-        aria-label="SIGNAL // ZERO — Jump to Stage 01"
+        aria-label="Rudraksh Kapoor, jump to Act I"
         className="pointer-events-auto group flex shrink-0 flex-col items-start text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#10E080]"
       >
-        <span className="font-serif text-[13px] sm:text-base font-semibold tracking-[0.12em] sm:tracking-[0.18em] leading-none text-[#F4F8F5] signal-text-shadow whitespace-nowrap transition-colors duration-150 group-hover:text-[#10E080]">
-          SIGNAL // ZERO
+        <span className="font-display text-[15px] sm:text-lg font-semibold leading-none text-[#F4F8F5] signal-text-shadow whitespace-nowrap transition-colors duration-150 group-hover:text-[#10E080]">
+          Rudraksh Kapoor
         </span>
-        <span className="hidden sm:block mt-1 font-mono text-[11px] tracking-[0.16em] text-[#DCE8E0]/85 signal-sub-shadow uppercase whitespace-nowrap">
-          RUDRAKSH KAPOOR // WEBGL
+        <span className="hidden sm:block mt-1 font-mono text-xs tracking-[0.02em] text-[#DCE8E0]/92 signal-sub-shadow whitespace-nowrap">
+          Software &amp; WebGL · Ambala, IN
         </span>
       </button>
 
@@ -86,8 +86,8 @@ export function HudTopBar({
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom">
-            <span className="font-mono text-[11px]">
-              {audioEnabled ? 'Sound On' : 'Muted'}
+            <span className="font-mono text-xs">
+              {audioEnabled ? 'Sound on' : 'Muted'}
             </span>
           </TooltipContent>
         </Tooltip>
@@ -97,7 +97,7 @@ export function HudTopBar({
         {/* Debug-only Telemetry (?debug=1) */}
         {isDebug && (
           <>
-            <div className="flex items-center gap-2 px-1 font-mono text-[11px] tabular-nums whitespace-nowrap">
+            <div className="flex items-center gap-2 px-1 font-mono text-xs tabular-nums whitespace-nowrap">
               <span className="text-[#F4F8F5]">
                 t={telemetry.progress.toFixed(2)}
               </span>
@@ -111,7 +111,7 @@ export function HudTopBar({
 
         {/* Interactive 6-Stage Scrubber */}
         <nav
-          aria-label="Stage Scrubber"
+          aria-label="Act scrubber"
           className="flex items-center gap-0.5 sm:gap-1"
         >
           {SIGNAL_ZERO_STAGES.map((stage) => {
@@ -126,7 +126,7 @@ export function HudTopBar({
                     aria-label={`Jump to ${stage.label}`}
                     aria-current={isActive ? 'step' : undefined}
                     className={cn(
-                      'relative flex h-7 min-w-[26px] items-center justify-center rounded-full px-1 font-mono text-[11px] tabular-nums transition-[transform,color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] sm:min-w-7 sm:px-2 focus-visible:outline-2 focus-visible:outline-[#10E080]',
+                      'relative flex h-7 min-w-[26px] items-center justify-center rounded-full px-1 font-mono text-xs tabular-nums transition-[transform,color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] sm:min-w-7 sm:px-2 focus-visible:outline-2 focus-visible:outline-[#10E080]',
                       isActive
                         ? 'text-[#10E080] font-medium'
                         : 'text-[#B4C7BD] hover:text-[#F4F8F5]'
@@ -146,7 +146,7 @@ export function HudTopBar({
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">
-                  <span className="font-mono text-[11px]">{stage.label}</span>
+                  <span className="font-mono text-xs">{stage.label}</span>
                 </TooltipContent>
               </Tooltip>
             );

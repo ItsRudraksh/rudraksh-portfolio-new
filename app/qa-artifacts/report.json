@@ -1,11 +1,11 @@
 {
   "url": "http://127.0.0.1:4173",
-  "timestamp": "2026-12-15T10:11:42.872Z",
+  "timestamp": "2026-12-15T11:00:13.367Z",
   "errors": [],
   "warnings": [],
-  "totalBytes": 8950674,
-  "totalMB": 8.536,
-  "transferCount": 28,
+  "totalBytes": 9088223,
+  "totalMB": 8.667,
+  "transferCount": 33,
   "largestAssets": [
     {
       "url": "/assets/hdr/empty_warehouse_01_1k.hdr",
@@ -24,12 +24,12 @@
       "bytes": 1070932
     },
     {
-      "url": "/assets/index-ieNYBkiO.js",
-      "bytes": 604239
+      "url": "/assets/index-Dvowm_yD.js",
+      "bytes": 616575
     },
     {
-      "url": "/assets/three-DlePjH9u.js",
-      "bytes": 534216
+      "url": "/assets/three-BZFxnFlX.js",
+      "bytes": 534225
     },
     {
       "url": "/assets/textures/world_citadel_baseline.webp",
@@ -40,91 +40,102 @@
       "bytes": 332719
     }
   ],
-  "fps": 60,
-  "engineFps": 60,
+  "fps": 59,
+  "engineFps": 59,
   "dpr": 1,
   "meltRatio": 0.13,
-  "mobileSwipeProgress": 0.3312,
+  "mobileSwipeProgress": 0.1568,
   "webglRenderer": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)",
   "isSoftwareRenderer": false,
+  "aiSlopHits": [],
+  "fontDiagnostics": {
+    "hasBricolage": true,
+    "hasSwitzer": true,
+    "displayFonts": [
+      "\"Bricolage Grotesque\", system-ui, sans-serif"
+    ],
+    "bodyFonts": [
+      "Switzer, system-ui, sans-serif"
+    ]
+  },
   "stagePixelStats": {
     "01_frost_gate": {
-      "pngBytes": 1663798,
+      "pngBytes": 1654972,
       "nonBlank": true,
-      "meanR": 44.1,
-      "meanG": 82.3,
-      "meanB": 85.6,
-      "meanLuma": 74.4,
-      "minLuma": 21.9,
-      "maxLuma": 236.4,
-      "lumaRange": 214.5,
-      "stdDevLuma": 31.2,
-      "colorBuckets": 174
+      "meanR": 44,
+      "meanG": 81.9,
+      "meanB": 85.4,
+      "meanLuma": 74.1,
+      "minLuma": 21.7,
+      "maxLuma": 246.9,
+      "lumaRange": 225.3,
+      "stdDevLuma": 31.15,
+      "colorBuckets": 155
     },
     "02_crimson_refraction": {
-      "pngBytes": 1460379,
+      "pngBytes": 1477193,
       "nonBlank": true,
-      "meanR": 78.8,
-      "meanG": 20.5,
-      "meanB": 28.6,
-      "meanLuma": 33.5,
-      "minLuma": 1.3,
-      "maxLuma": 224.6,
-      "lumaRange": 223.3,
-      "stdDevLuma": 37.33,
-      "colorBuckets": 243
+      "meanR": 80.2,
+      "meanG": 20.8,
+      "meanB": 29.4,
+      "meanLuma": 34.1,
+      "minLuma": 1.1,
+      "maxLuma": 246.9,
+      "lumaRange": 245.9,
+      "stdDevLuma": 34.81,
+      "colorBuckets": 177
     },
     "03_blueprint_burn": {
-      "pngBytes": 2072214,
+      "pngBytes": 2037370,
       "nonBlank": true,
-      "meanR": 45.7,
-      "meanG": 75.6,
-      "meanB": 56.6,
-      "meanLuma": 67.9,
-      "minLuma": 7.7,
-      "maxLuma": 233.4,
-      "lumaRange": 225.7,
-      "stdDevLuma": 42.62,
-      "colorBuckets": 311
+      "meanR": 39.2,
+      "meanG": 69.9,
+      "meanB": 52.8,
+      "meanLuma": 62.1,
+      "minLuma": 5.7,
+      "maxLuma": 246.9,
+      "lumaRange": 241.2,
+      "stdDevLuma": 43.06,
+      "colorBuckets": 324
     },
     "04_portal_breach": {
-      "pngBytes": 1776841,
+      "pngBytes": 1801000,
       "nonBlank": true,
-      "meanR": 38,
-      "meanG": 98,
-      "meanB": 66.4,
-      "meanLuma": 83,
-      "minLuma": 12.6,
-      "maxLuma": 252,
-      "lumaRange": 239.4,
-      "stdDevLuma": 63.77,
-      "colorBuckets": 378
+      "meanR": 36.9,
+      "meanG": 94.5,
+      "meanB": 63.9,
+      "meanLuma": 80,
+      "minLuma": 10.5,
+      "maxLuma": 251.8,
+      "lumaRange": 241.3,
+      "stdDevLuma": 63.66,
+      "colorBuckets": 382
     },
     "05_citadel_world": {
-      "pngBytes": 1710406,
+      "pngBytes": 1732617,
       "nonBlank": true,
-      "meanR": 140.1,
-      "meanG": 183.1,
-      "meanB": 181.8,
-      "meanLuma": 173.9,
-      "minLuma": 25.7,
-      "maxLuma": 251,
-      "lumaRange": 225.3,
-      "stdDevLuma": 36.7,
-      "colorBuckets": 321
+      "meanR": 140.5,
+      "meanG": 182.7,
+      "meanB": 181.3,
+      "meanLuma": 173.6,
+      "minLuma": 25.9,
+      "maxLuma": 254.6,
+      "lumaRange": 228.7,
+      "stdDevLuma": 37.52,
+      "colorBuckets": 339
     },
     "06_open_frequency": {
-      "pngBytes": 1524899,
+      "pngBytes": 1590812,
       "nonBlank": true,
-      "meanR": 170,
-      "meanG": 180.4,
-      "meanB": 173.7,
-      "meanLuma": 177.7,
-      "minLuma": 11.3,
-      "maxLuma": 240,
-      "lumaRange": 228.7,
-      "stdDevLuma": 41.83,
-      "colorBuckets": 298
+      "meanR": 165.9,
+      "meanG": 180.1,
+      "meanB": 174.4,
+      "meanLuma": 176.6,
+      "minLuma": 18.8,
+      "maxLuma": 240.4,
+      "lumaRange": 221.6,
+      "stdDevLuma": 39.7,
+      "colorBuckets": 285
     }
   },
   "screenshots": [
@@ -133,7 +144,9 @@
     "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_03_blueprint_burn.png",
     "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_04_portal_breach.png",
     "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_05_citadel_world.png",
-    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_05_citadel_drawer.png",
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_05_pavilion_diegetic.png",
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_05_spire_foundry.png",
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_05_twilight_sky.png",
     "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_06_open_frequency.png",
     "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\mobile_01_frost_gate.png",
     "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\mobile_05_citadel_world.png",
@@ -141,12 +154,17 @@
   ],
   "checks": {
     "assetsReady": true,
+    "typographyApplied": true,
     "canvasPresent": true,
     "canvasNonBlank": true,
     "frostWipeMelted": true,
     "citadelAllLandmarksPresent": true,
-    "citadelDrawerVerified": true,
-    "citadelDrawerClosed": true,
+    "citadelSpireMarkerPresent": true,
+    "citadelDiegeticVerified": true,
+    "citadelDiegeticClosed": true,
+    "citadelFoundryHallVerified": true,
+    "citadelFoundryHallClosed": true,
+    "twilightSkyApplied": true,
     "openFrequencyVisibleNoClip": true,
     "allStagesReached": true,
     "allStagesCanvasNonBlank": true,
@@ -154,6 +172,7 @@
     "mobileCitadelLandmarksPresent": true,
     "mobileOpenFrequencyVisible": true,
     "mobileNoHorizontalOverflow": true,
+    "zeroAiSlop": true,
     "zeroErrors": true,
     "wireBudgetOk": true,
     "fpsOk": true

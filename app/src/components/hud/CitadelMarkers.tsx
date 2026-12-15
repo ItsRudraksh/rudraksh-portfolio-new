@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { Compass } from 'lucide-react';
 import type { EngineTelemetry } from '@/types/signalZero';
 import { cn } from '@/lib/utils';
 
 export interface CitadelMarkersProps {
   telemetry: EngineTelemetry;
   onSelectProject: (projectId: string | null) => void;
+  onOpenSpire: (open: boolean) => void;
 }
 
 const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1];
@@ -18,6 +20,7 @@ const clamp = (value: number, min: number, max: number) =>
 export function CitadelMarkers({
   telemetry,
   onSelectProject,
+  onOpenSpire,
 }: CitadelMarkersProps) {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [viewport, setViewport] = useState<{ width: number; height: number }>(
@@ -37,7 +40,8 @@ export function CitadelMarkers({
   const showMarkers =
     telemetry.progress >= 0.7 &&
     telemetry.progress < 0.92 &&
-    telemetry.selectedProjectId === null;
+    telemetry.selectedProjectId === null &&
+    !telemetry.spireOpen;
 
   if (!showMarkers) {
     return null;
@@ -49,9 +53,16 @@ export function CitadelMarkers({
   const padBottom = isMobile ? 132 : 108;
   const maxY = Math.max(padTop + 20, viewport.height - padBottom);
 
+  const spireMarker = telemetry.spireMarker;
+  const showSpire = Boolean(spireMarker?.visible);
+  const spireX = showSpire
+    ? clamp(spireMarker.x, padX, Math.max(padX, viewport.width - padX))
+    : 0;
+  const spireY = showSpire ? clamp(spireMarker.y, padTop, maxY) : 0;
+
   return (
     <div
-      aria-label="Citadel Project Landmarks"
+      aria-label="Workshop Island Landmarks"
       className="pointer-events-none fixed inset-0 z-20 overflow-hidden"
     >
       <AnimatePresence>
@@ -85,7 +96,7 @@ export function CitadelMarkers({
                     onBlur={() =>
                       setFocusedId((prev) => (prev === marker.id ? null : prev))
                     }
-                    aria-label={`Inspect ${marker.name} — ${marker.landmarkName}`}
+                    aria-label={`Inspect ${marker.name}, ${marker.landmarkName}`}
                     initial={{ opacity: 0, scale: 0.92 }}
                     animate={{ opacity: 1, scale: isActive ? 1.08 : 1 }}
                     exit={{ opacity: 0, scale: 0.92 }}
@@ -100,7 +111,7 @@ export function CitadelMarkers({
                       }}
                     />
                     {isActive && (
-                      <span className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/20 bg-[#07120e]/88 px-2.5 py-1 font-sans text-[11px] font-medium text-[#F4F8F5] shadow-lg backdrop-blur-md">
+                      <span className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/20 bg-[#07120e]/88 px-2.5 py-1 font-sans text-xs font-medium text-[#F4F8F5] shadow-lg backdrop-blur-md">
                         {marker.name}
                       </span>
                     )}
@@ -114,7 +125,7 @@ export function CitadelMarkers({
                     onBlur={() =>
                       setFocusedId((prev) => (prev === marker.id ? null : prev))
                     }
-                    aria-label={`Inspect ${marker.name} — ${marker.landmarkName}`}
+                    aria-label={`Inspect ${marker.name}, ${marker.landmarkName}`}
                     initial={{ opacity: 0, scale: 0.94 }}
                     animate={{
                       opacity: 1,
@@ -139,7 +150,7 @@ export function CitadelMarkers({
                       <span className="font-sans text-xs font-medium tracking-tight text-[#F4F8F5] whitespace-nowrap">
                         {marker.name}
                       </span>
-                      <span className="mt-0.5 font-mono text-[11px] tracking-[0.06em] text-[#B4C7BD] uppercase whitespace-nowrap">
+                      <span className="mt-0.5 font-mono text-xs tracking-normal text-[#B4C7BD] whitespace-nowrap">
                         {marker.landmarkName}
                       </span>
                     </span>
@@ -148,6 +159,72 @@ export function CitadelMarkers({
               </div>
             );
           })}
+
+        {/* Central Command Spire marker -> enters The Foundry Hall */}
+        {showSpire && (
+          <div
+            key="central-spire-foundry-marker"
+            className="pointer-events-none fixed top-0 left-0"
+            style={{
+              transform: `translate3d(${spireX.toFixed(1)}px, ${spireY.toFixed(1)}px, 0) translate(-50%, -50%)`,
+            }}
+          >
+            {isMobile ? (
+              <motion.button
+                type="button"
+                data-spire-marker="true"
+                onClick={() => onOpenSpire(true)}
+                onFocus={() => setFocusedId('spire-foundry')}
+                onBlur={() =>
+                  setFocusedId((prev) =>
+                    prev === 'spire-foundry' ? null : prev
+                  )
+                }
+                aria-label="Enter The Foundry Hall, Work Log"
+                initial={{ opacity: 0, scale: 0.92 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.92 }}
+                transition={{ duration: 0.2, ease: EASE_OUT }}
+                className="pointer-events-auto relative flex h-9 w-9 items-center justify-center rounded-full border border-[#10E080]/60 bg-[#07120e]/85 text-[#10E080] shadow-[0_0_18px_rgba(16,224,128,0.35)] backdrop-blur-md active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#10E080]"
+              >
+                <Compass className="h-4 w-4" />
+              </motion.button>
+            ) : (
+              <motion.button
+                type="button"
+                data-spire-marker="true"
+                onClick={() => onOpenSpire(true)}
+                onFocus={() => setFocusedId('spire-foundry')}
+                onBlur={() =>
+                  setFocusedId((prev) =>
+                    prev === 'spire-foundry' ? null : prev
+                  )
+                }
+                aria-label="Enter The Foundry Hall, Work Log"
+                initial={{ opacity: 0, scale: 0.94 }}
+                animate={{
+                  opacity: 1,
+                  scale: focusedId === 'spire-foundry' ? 1.04 : 1,
+                }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={{ duration: 0.2, ease: EASE_OUT }}
+                className="citadel-marker-pill pointer-events-auto group relative flex items-center gap-2.5 rounded-full border border-[#10E080]/55 bg-[#071510]/85 px-3.5 py-1.5 text-[#F4F8F5] backdrop-blur-md shadow-[0_8px_28px_rgba(16,224,128,0.22)] transition-[transform,border-color,box-shadow] duration-150 ease-[var(--ease-out)] hover:border-[#10E080] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-[#10E080]"
+              >
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#10E080]/18 text-[#10E080]">
+                  <Compass className="h-3.5 w-3.5" />
+                </span>
+                <span className="flex flex-col items-start text-left leading-none">
+                  <span className="font-sans text-xs font-semibold tracking-tight text-[#F4F8F5] whitespace-nowrap">
+                    The Foundry Hall
+                  </span>
+                  <span className="mt-0.5 font-mono text-xs tracking-normal text-[#10E080] whitespace-nowrap">
+                    Work Log
+                  </span>
+                </span>
+              </motion.button>
+            )}
+          </div>
+        )}
       </AnimatePresence>
     </div>
   );

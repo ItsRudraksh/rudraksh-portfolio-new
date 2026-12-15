@@ -5,13 +5,16 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   SIGNAL_ZERO_STAGES,
   type EngineTelemetry,
+  type SkyMode,
 } from '@/types/signalZero';
 import { CitadelMarkers } from './CitadelMarkers';
 import { CommandDock } from './CommandDock';
+import { DiegeticInspector } from './DiegeticInspector';
+import { FoundryHallModal } from './FoundryHallModal';
 import { HudTopBar } from './HudTopBar';
 import { LoaderOverlay } from './LoaderOverlay';
-import { ProjectDrawer } from './ProjectDrawer';
 import { ReticleCursor } from './ReticleCursor';
+import { SkyDial } from './SkyDial';
 import { StageTitleOverlay } from './StageTitleOverlay';
 
 export interface SignalZeroHudProps {
@@ -21,6 +24,9 @@ export interface SignalZeroHudProps {
   onJumpToStage: (stageIndex: number, instant?: boolean) => void;
   onJumpToProgress?: (progress: number, instant?: boolean) => void;
   onSelectProject: (projectId: string | null) => void;
+  onOpenSpire: (open: boolean) => void;
+  onSetSkyMode: (mode: SkyMode | null) => void;
+  onTriggerToy: (projectId: string) => void;
 }
 
 export function SignalZeroHud({
@@ -30,6 +36,9 @@ export function SignalZeroHud({
   onJumpToStage,
   onJumpToProgress,
   onSelectProject,
+  onOpenSpire,
+  onSetSkyMode,
+  onTriggerToy,
 }: SignalZeroHudProps) {
   const handleJumpToProgress = (progress: number, instant?: boolean) => {
     if (onJumpToProgress) {
@@ -60,28 +69,48 @@ export function SignalZeroHud({
             onJumpToStage={onJumpToStage}
           />
 
+          <SkyDial
+            visible={
+              telemetry.stageIndex >= 4 &&
+              !telemetry.spireOpen &&
+              telemetry.selectedProjectId === null
+            }
+            skyMode={telemetry.skyMode}
+            onSetSkyMode={(mode) => onSetSkyMode(mode)}
+          />
+
           <StageTitleOverlay
             stageIndex={telemetry.stageIndex}
             progress={telemetry.progress}
             meltRatio={telemetry.meltRatio}
             selectedProjectId={telemetry.selectedProjectId}
+            spireOpen={telemetry.spireOpen}
             onJumpToProgress={handleJumpToProgress}
           />
 
           <CitadelMarkers
             telemetry={telemetry}
             onSelectProject={onSelectProject}
+            onOpenSpire={onOpenSpire}
           />
 
           <CommandDock
             stageIndex={telemetry.stageIndex}
-            hidden={telemetry.selectedProjectId !== null}
+            hidden={telemetry.selectedProjectId !== null || telemetry.spireOpen}
             onJumpToStage={onJumpToStage}
           />
 
-          <ProjectDrawer
+          <DiegeticInspector
             selectedProjectId={telemetry.selectedProjectId}
+            spireOpen={telemetry.spireOpen}
+            activePavilionAnchor={telemetry.activePavilionAnchor}
             onSelectProject={onSelectProject}
+            onTriggerToy={onTriggerToy}
+          />
+
+          <FoundryHallModal
+            open={telemetry.spireOpen}
+            onClose={() => onOpenSpire(false)}
           />
 
           <ReticleCursor cursorMode={telemetry.cursorMode} />

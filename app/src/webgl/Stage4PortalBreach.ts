@@ -16,7 +16,7 @@ interface ShatterShardState {
 }
 
 /**
- * Stage 4 — The Portal Breach (t: 0.56 -> 0.72)
+ * Stage 4 — The Portal Breach (t: 0.52 -> 0.66)
  * Radial shatter explosion (shatter_shards.glb) + high-speed camera dolly through
  * dark metallic obsidian portal_tunnel.glb ribs with HDR emerald SignalStrips
  * (FOV 45 -> 76 -> 40) into warm daylight exposure ramp for Stage 5.
@@ -338,8 +338,8 @@ export class Stage4PortalBreach {
 
   public getExposure(progress: number): number {
     // Smooth warm-daylight exposure pulse: 1.08 -> 1.82 near breach exit -> 1.10 in Stage 5
-    const rampUp = smoothstep(0.6, 0.695, progress);
-    const rampDown = smoothstep(0.695, 0.76, progress);
+    const rampUp = smoothstep(0.56, 0.655, progress);
+    const rampDown = smoothstep(0.655, 0.71, progress);
     return 1.08 + rampUp * 0.74 - rampDown * 0.72;
   }
 
@@ -351,7 +351,7 @@ export class Stage4PortalBreach {
     pointerNdcX: number,
     pointerNdcY: number
   ): void {
-    const p = Math.max(0, Math.min(1, (progress - 0.56) / 0.16));
+    const p = Math.max(0, Math.min(1, (progress - 0.52) / 0.14));
 
     // Shatter radial impulse traveling forward alongside tunnel camera
     const explodeT = Math.min(1, p * 1.45);

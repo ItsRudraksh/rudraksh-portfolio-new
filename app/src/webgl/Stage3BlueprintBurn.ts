@@ -47,7 +47,7 @@ const PLATE_SPECS: PlateSpec[] = [
 ];
 
 /**
- * Stage 3 — Blueprint Burn (t: 0.36 -> 0.56)
+ * Stage 3 — Blueprint Burn (t: 0.33 -> 0.52)
  * Obsidian-emerald chamber with 8 unique architectural engineering plates
  * consumed by FBM burn.frag.glsl (early discard + HDR ember frontier) and
  * 2,500 GPU-instanced rising ember sparks (1 draw call, zero per-frame CPU loop).
@@ -287,8 +287,8 @@ export class Stage3BlueprintBurn {
     pointerNdcX: number,
     pointerNdcY: number
   ): void {
-    // At t = 0.48 -> localT = 0.60 -> burnBase = 0.13 + 0.60 * 0.65 = 0.52 (vividly mid-burn)
-    const localT = Math.max(0, Math.min(1, (progress - 0.36) / 0.2));
+    // Mid-burn around t = 0.42..0.44
+    const localT = Math.max(0, Math.min(1, (progress - 0.33) / 0.19));
     const burnBase = 0.13 + localT * 0.65;
     this.currentBurnProgress = burnBase;
 

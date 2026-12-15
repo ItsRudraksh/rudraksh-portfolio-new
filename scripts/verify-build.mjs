@@ -19,11 +19,20 @@ fs.mkdirSync(outDir, { recursive: true });
 
 const STAGES = [
   { index: 0, name: '01_frost_gate', p: 0.02 },
-  { index: 1, name: '02_crimson_refraction', p: 0.25 },
-  { index: 2, name: '03_blueprint_burn', p: 0.48 },
-  { index: 3, name: '04_portal_breach', p: 0.64 },
-  { index: 4, name: '05_citadel_world', p: 0.84 },
-  { index: 5, name: '06_open_frequency', p: 0.98 },
+  { index: 1, name: '02_crimson_refraction', p: 0.24 },
+  { index: 2, name: '03_blueprint_burn', p: 0.42 },
+  { index: 3, name: '04_portal_breach', p: 0.59 },
+  { index: 4, name: '05_citadel_world', p: 0.78 },
+  { index: 5, name: '06_open_frequency', p: 0.96 },
+];
+
+const BANNED_AI_SLOP = [
+  'SIGNAL // ZERO',
+  'EVERY PIXEL IS AN INSTRUMENT',
+  'BURN THE BOILERPLATE',
+  'BREACH THE SURFACE',
+  'OPEN FREQUENCY',
+  'REPLAY SIGNAL',
 ];
 
 const EXPECTED_LANDMARK_IDS = [
@@ -51,10 +60,20 @@ const report = {
   mobileSwipeProgress: 0,
   webglRenderer: 'unknown',
   isSoftwareRenderer: false,
+  aiSlopHits: [],
+  fontDiagnostics: {},
   stagePixelStats: {},
   screenshots: [],
   checks: {},
 };
+
+async function collectAiSlopHits(targetPage, contextLabel) {
+  const hits = await targetPage.evaluate((bannedList) => {
+    const visibleText = (document.body?.innerText || '').toUpperCase();
+    return bannedList.filter((phrase) => visibleText.includes(phrase.toUpperCase()));
+  }, BANNED_AI_SLOP);
+  return hits.map((h) => `${contextLabel}: ${h}`);
+}
 
 /**
  * Captures the rendered `<canvas>` element via Playwright screenshot and analyzes
@@ -213,8 +232,29 @@ try {
   );
   report.checks.assetsReady = true;
 
-  // Allow LoaderOverlay 450ms fade-out animation to complete
+  // Allow LoaderOverlay 450ms fade-out animation to complete & fonts to settle
   await page.waitForTimeout(600);
+  await page.evaluate(() => document.fonts?.ready);
+
+  // Check computed font families on display/heading/section elements
+  const fontCheck = await page.evaluate(() => {
+    const displayEls = Array.from(
+      document.querySelectorAll('h1, h2, [role="heading"], .font-display')
+    );
+    const bodyEls = Array.from(document.querySelectorAll('section, body'));
+    const displayFonts = displayEls.map((el) => window.getComputedStyle(el).fontFamily);
+    const bodyFonts = bodyEls.map((el) => window.getComputedStyle(el).fontFamily);
+    const hasBricolage = displayFonts.some((f) => /Bricolage Grotesque/i.test(f));
+    const hasSwitzer = bodyFonts.some((f) => /Switzer/i.test(f));
+    return {
+      hasBricolage,
+      hasSwitzer,
+      displayFonts: Array.from(new Set(displayFonts)).slice(0, 4),
+      bodyFonts: Array.from(new Set(bodyFonts)).slice(0, 4),
+    };
+  });
+  report.fontDiagnostics = fontCheck;
+  report.checks.typographyApplied = Boolean(fontCheck.hasBricolage && fontCheck.hasSwitzer);
 
   // Check WebGL context health & renderer string
   const canvasDiag = await page.evaluate(() => {
@@ -283,11 +323,13 @@ try {
       allStagesNonBlank = false;
     }
 
+    report.aiSlopHits.push(...(await collectAiSlopHits(page, `desktop_${s.name}`)));
+
     const shotPath = path.join(outDir, `desktop_${s.name}.png`);
     await page.screenshot({ path: shotPath, fullPage: false });
     report.screenshots.push(shotPath);
 
-    // At t = 0.84 (Citadel): verify 6 landmarks, click vinyldeck, verify Project Drawer, capture, close
+    // At Stage 5 (p = 0.78): verify 6 landmarks + Spire marker, diegetic inspector, Foundry Hall, and Twilight sky
     if (s.index === 4) {
       const markerCheck = await page.evaluate((expectedIds) => {
         const btns = Array.from(document.querySelectorAll('[data-landmark-id]'));
@@ -299,64 +341,130 @@ try {
           return r.width > 0 && r.height > 0;
         }).length;
         const missing = expectedIds.filter((id) => !foundIds.includes(id));
+        const spireBtn = document.querySelector('[data-spire-marker="true"]');
+        const spireRect = spireBtn?.getBoundingClientRect();
+        const spirePresent = Boolean(
+          spireBtn && spireRect && spireRect.width > 0 && spireRect.height > 0
+        );
         return {
           foundIds,
           visibleCount,
+          spirePresent,
           allPresent: missing.length === 0 && foundIds.length === expectedIds.length,
         };
       }, EXPECTED_LANDMARK_IDS);
 
       report.checks.citadelAllLandmarksPresent = markerCheck.allPresent;
+      report.checks.citadelSpireMarkerPresent = markerCheck.spirePresent;
 
-      // Click vinyldeck landmark marker
+      // 1) Click vinyldeck landmark marker -> verify Diegetic Inspector & 3D micro-toy
       const vinylBtn = page.locator('[data-landmark-id="vinyldeck"]');
       await vinylBtn.waitFor({ state: 'visible', timeout: 5000 });
       await vinylBtn.click();
-      await page.waitForTimeout(650);
+      await page.waitForTimeout(850);
 
-      const drawerDialog = page.locator('[role="dialog"]');
-      const drawerVisible = await drawerDialog.isVisible();
-      const drawerText = drawerVisible ? await drawerDialog.innerText() : '';
+      const inspectorDialog = page.locator('[role="dialog"]');
+      const inspectorVisible = await inspectorDialog.isVisible();
+      const inspectorText = inspectorVisible ? await inspectorDialog.innerText() : '';
+      const toyTrigger = inspectorDialog.locator('[data-trigger-toy="vinyldeck"]');
+      const hasToyTrigger = (await toyTrigger.count()) > 0;
       const hasGithubLink =
-        (await drawerDialog
+        (await inspectorDialog
           .locator('a[href="https://github.com/ItsRudraksh/vinyldeck"]')
           .count()) > 0;
       const hasLiveLink =
-        (await drawerDialog
+        (await inspectorDialog
           .locator('a[href="https://vinyldeck.netlify.app/"]')
           .count()) > 0;
       const selectedAfterClick = await page.evaluate(
         () => window.__SIGNAL_ZERO__?.getState()?.selectedProjectId ?? null
       );
 
-      report.checks.citadelDrawerVerified =
-        drawerVisible &&
+      let toyTriggered = false;
+      if (hasToyTrigger) {
+        await toyTrigger.click();
+        await page.waitForTimeout(250);
+        const toyBtnText = await toyTrigger.innerText();
+        toyTriggered = /triggered/i.test(toyBtnText);
+      }
+
+      report.aiSlopHits.push(...(await collectAiSlopHits(page, 'desktop_05_pavilion_diegetic')));
+
+      report.checks.citadelDiegeticVerified =
+        inspectorVisible &&
         selectedAfterClick === 'vinyldeck' &&
-        drawerText.includes('VinylDeck') &&
+        inspectorText.includes('VinylDeck') &&
+        hasToyTrigger &&
+        toyTriggered &&
         hasGithubLink &&
         hasLiveLink;
 
-      const drawerShotPath = path.join(outDir, 'desktop_05_citadel_drawer.png');
-      await page.screenshot({ path: drawerShotPath, fullPage: false });
-      report.screenshots.push(drawerShotPath);
+      const diegeticShotPath = path.join(outDir, 'desktop_05_pavilion_diegetic.png');
+      await page.screenshot({ path: diegeticShotPath, fullPage: false });
+      report.screenshots.push(diegeticShotPath);
 
-      // Close drawer before advancing to Stage 6
-      await page.locator('button[aria-label="Close project drawer"]').click();
+      // Close Diegetic Inspector
+      await page.locator('button[aria-label="Close inspector"]').click();
       await page.mouse.move(1080, 520);
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(450);
       const selectedAfterClose = await page.evaluate(
         () => window.__SIGNAL_ZERO__?.getState()?.selectedProjectId ?? null
       );
-      const stillOpen = await drawerDialog.isVisible().catch(() => false);
-      report.checks.citadelDrawerClosed = selectedAfterClose === null && !stillOpen;
+      const stillOpen = await inspectorDialog.isVisible().catch(() => false);
+      report.checks.citadelDiegeticClosed = selectedAfterClose === null && !stillOpen;
+
+      // 2) Click Central Spire marker -> verify Foundry Hall modal
+      const spireBtn = page.locator('[data-spire-marker="true"]');
+      await spireBtn.waitFor({ state: 'visible', timeout: 5000 });
+      await spireBtn.click();
+      await page.waitForTimeout(900);
+
+      const foundryModal = page.locator('[data-foundry-hall="true"]');
+      const foundryVisible = await foundryModal.isVisible();
+      const foundryText = foundryVisible ? await foundryModal.innerText() : '';
+      report.aiSlopHits.push(...(await collectAiSlopHits(page, 'desktop_05_spire_foundry')));
+
+      report.checks.citadelFoundryHallVerified =
+        foundryVisible &&
+        foundryText.includes('Sarv Bio Labs') &&
+        foundryText.includes('Waterr AI') &&
+        foundryText.includes('ScreenStudio Windows');
+
+      const foundryShotPath = path.join(outDir, 'desktop_05_spire_foundry.png');
+      await page.screenshot({ path: foundryShotPath, fullPage: false });
+      report.screenshots.push(foundryShotPath);
+
+      // Exit Foundry Hall
+      await page.locator('button[aria-label="Exit Foundry Hall"]').click();
+      await page.waitForTimeout(450);
+      const foundryStillOpen = await foundryModal.isVisible().catch(() => false);
+      report.checks.citadelFoundryHallClosed = !foundryStillOpen;
+
+      // 3) Click Twilight Sky Dial -> verify skyMode === 'twilight', screenshot, then reset
+      const twilightBtn = page.locator('[data-sky-mode="twilight"]');
+      await twilightBtn.waitFor({ state: 'visible', timeout: 5000 });
+      await twilightBtn.click();
+      await page.waitForTimeout(900);
+
+      const skyState = await page.evaluate(() => window.__SIGNAL_ZERO__?.getState()?.skyMode);
+      report.checks.twilightSkyApplied = skyState === 'twilight';
+
+      const twilightShotPath = path.join(outDir, 'desktop_05_twilight_sky.png');
+      await page.screenshot({ path: twilightShotPath, fullPage: false });
+      report.screenshots.push(twilightShotPath);
+
+      await page.evaluate(() => {
+        window.__SIGNAL_ZERO__?.setSkyMode?.(null);
+      });
+      await page.waitForTimeout(350);
     }
 
-    // At t = 0.98 (Open Frequency): verify contact card items visible with zero clipping
+    // At Stage 6 (p = 0.96): verify Contact Card items visible with zero clipping
     if (s.index === 5) {
       const openFreqCheck = await page.evaluate(() => {
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        const card = document.querySelector('section[aria-label="Open Frequency Contact Card"]');
+        const card = document.querySelector('section[aria-label="Contact Card"]');
         if (!card) return { ok: false, reason: 'card missing' };
 
         const cardRect = card.getBoundingClientRect();
@@ -376,7 +484,7 @@ try {
             a.textContent?.includes('@rudraksh_kapoor')
           ),
           Array.from(card.querySelectorAll('button')).find((b) =>
-            b.textContent?.includes('REPLAY SIGNAL')
+            b.textContent?.includes('Back to top')
           ),
         ];
 
@@ -510,8 +618,8 @@ try {
     Math.round((mobileStateAfterSwipe?.progress ?? 0) * 10000) / 10000;
   report.checks.mobileTouchSwipeWorks = report.mobileSwipeProgress > 0.01;
 
-  // Mobile Citadel t = 0.84
-  await mPage.evaluate(() => window.__SIGNAL_ZERO__?.jumpToProgress(0.84));
+  // Mobile Citadel t = 0.78
+  await mPage.evaluate(() => window.__SIGNAL_ZERO__?.jumpToProgress(0.78));
   await mPage.waitForTimeout(1100);
   const overflowCitadel = await mPage.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth + 2
@@ -520,7 +628,8 @@ try {
     const foundIds = Array.from(document.querySelectorAll('[data-landmark-id]'))
       .map((el) => el.getAttribute('data-landmark-id'))
       .filter(Boolean);
-    return expectedIds.every((id) => foundIds.includes(id));
+    const spirePresent = Boolean(document.querySelector('[data-spire-marker="true"]'));
+    return expectedIds.every((id) => foundIds.includes(id)) && spirePresent;
   }, EXPECTED_LANDMARK_IDS);
   report.checks.mobileCitadelLandmarksPresent = mobileCitadelMarkersOk;
 
@@ -528,8 +637,8 @@ try {
   await mPage.screenshot({ path: mobileCitadelShot, fullPage: false });
   report.screenshots.push(mobileCitadelShot);
 
-  // Mobile Open Frequency t = 0.98
-  await mPage.evaluate(() => window.__SIGNAL_ZERO__?.jumpToProgress(0.98));
+  // Mobile Contact Card t = 0.96
+  await mPage.evaluate(() => window.__SIGNAL_ZERO__?.jumpToProgress(0.96));
   await mPage.waitForTimeout(1100);
   const overflowOpenFreq = await mPage.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth + 2
@@ -537,16 +646,16 @@ try {
   const mobileOpenFreqOk = await mPage.evaluate(() => {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const card = document.querySelector('section[aria-label="Open Frequency Contact Card"]');
+    const card = document.querySelector('section[aria-label="Contact Card"]');
     if (!card) return false;
     const cr = card.getBoundingClientRect();
     const emailEl = card.querySelector('a[href="mailto:rudrakshkapoor2004@gmail.com"]');
-    const replayBtn = Array.from(card.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('REPLAY SIGNAL')
+    const backBtn = Array.from(card.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Back to top')
     );
-    if (!emailEl || !replayBtn) return false;
+    if (!emailEl || !backBtn) return false;
     const er = emailEl.getBoundingClientRect();
-    const rr = replayBtn.getBoundingClientRect();
+    const rr = backBtn.getBoundingClientRect();
     return (
       cr.left >= 0 &&
       cr.right <= vw &&
@@ -558,6 +667,7 @@ try {
     );
   });
   report.checks.mobileOpenFrequencyVisible = mobileOpenFreqOk;
+  report.aiSlopHits.push(...(await collectAiSlopHits(mPage, 'mobile_06_open_frequency')));
 
   const mobileOpenFreqShot = path.join(outDir, 'mobile_06_open_frequency.png');
   await mPage.screenshot({ path: mobileOpenFreqShot, fullPage: false });
@@ -571,6 +681,8 @@ try {
   // =========================================================================
   // 3. FINAL GATE EVALUATION
   // =========================================================================
+  report.aiSlopHits = Array.from(new Set(report.aiSlopHits));
+  report.checks.zeroAiSlop = report.aiSlopHits.length === 0;
   report.checks.zeroErrors = report.errors.length === 0;
   report.checks.wireBudgetOk =
     report.totalBytes > 0 && report.totalBytes <= 18 * 1024 * 1024;

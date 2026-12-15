@@ -1,20 +1,116 @@
 {
   "owner": {
     "name": "Rudraksh Kapoor",
-    "title": "Systems & Creative WebGL Engineer",
+    "headline": "Software, interfaces, and 3D systems built to feel physical.",
+    "role": "Software Developer (Trainee Executive), Sarv Bio Labs",
+    "previousRole": "Software Engineer Intern (Full Stack & AI), Waterr AI",
+    "education": "B.E. Computer Science Engineering, Chitkara University (2022-2026, 8.86 CGPA)",
     "location": "Ambala, Haryana, India",
-    "education": "B.E. Computer Science & Engineering \u2014 Chitkara University (2026)",
-    "currentRole": "Trainee Executive (IT), Sarv Bio Labs Pvt. Ltd.",
+    "openTo": "Bengaluru, Hyderabad, Delhi NCR, Chandigarh/Mohali, or Remote",
     "email": "rudrakshkapoor2004@gmail.com",
     "github": "https://github.com/ItsRudraksh",
-    "portfolio": "https://rudrakshkapoor.netlify.app",
-    "linkedin": "https://www.linkedin.com/in/rudraksh-kapoor",
-    "x": "https://x.com/rudraksh_kapoor"
+    "linkedin": "https://www.linkedin.com/in/rudraksh-kapoor/",
+    "x": "https://x.com/rudraksh_kapoor",
+    "portfolio": "https://rudrakshkapoor.netlify.app/"
+  },
+  "foundryHall": {
+    "title": "Inside the Spire \u2014 Work & Engineering Log",
+    "subtitle": "Production systems, real-time AI pipelines, and native desktop tools shipped between 2024 and 2026.",
+    "experience": [
+      {
+        "id": "sarv-biolabs",
+        "org": "Sarv Bio Labs Pvt. Ltd.",
+        "role": "Software Developer (Trainee Executive, IT)",
+        "period": "Aug 2026 - Present",
+        "location": "Kala Amb, HP",
+        "summary": "Building internal platforms for production, procurement, and QA teams.",
+        "highlights": [
+          "Built a React + PostgreSQL/jOOQ operations dashboard tracking batches across five workflow states with streaming CSV audit exports.",
+          "Designed, tested, and deployed the public React + Spring Boot exhibition portal (welcome.sarvbiolabs.com).",
+          "Built and tested MySQL-to-PostgreSQL migration tooling with dry-run reconciliation checks and maintain Java/Spring Boot/ZK ERP workflows."
+        ],
+        "link": "https://welcome.sarvbiolabs.com/"
+      },
+      {
+        "id": "waterr-ai",
+        "org": "Waterr AI (Waterrai Lab Private Limited)",
+        "role": "Software Engineer Intern (Full Stack & AI)",
+        "period": "Jul 2025 - Jan 2026",
+        "location": "Bengaluru / Remote",
+        "summary": "Real-time voice and video AI services, React interfaces, and a voice-activated Electron assistant.",
+        "highlights": [
+          "Built real-time audio/video pipelines using Python, FastAPI, Pipecat, RTVI, Gemini, Claude, and Azure TTS.",
+          "Reduced real-time inference response latency by 25% and built internal response-evaluation tooling.",
+          "Designed PostgreSQL schemas, Node.js REST APIs, and Azure DevOps CI/CD workflows across three applications."
+        ]
+      },
+      {
+        "id": "freelance-blockchain",
+        "org": "Independent / Freelance",
+        "role": "Blockchain & Authentication Developer",
+        "period": "Dec 2024 - Jul 2025",
+        "location": "Remote",
+        "summary": "Private distributed systems and hybrid Web2/Web3 authentication prototypes.",
+        "highlights": [
+          "Built a Hyperledger Besu/QBFT healthcare data platform instrumented with Prometheus and Grafana.",
+          "Engineered a Web2/Web3 hybrid authentication prototype using Ethereum wallets and Hardhat."
+        ]
+      },
+      {
+        "id": "chitkara",
+        "org": "Chitkara University",
+        "role": "B.E. in Computer Science Engineering",
+        "period": "2022 - Jul 2026",
+        "location": "Rajpura, Punjab",
+        "summary": "Graduated with an 8.86/10 cumulative CGPA across eight semesters.",
+        "highlights": [
+          "Core coursework in Operating Systems, DBMS, Networking, OOP, Data Structures, Cloud/DevOps, and AI/ML."
+        ]
+      }
+    ],
+    "nativeSystemsSpotlight": [
+      {
+        "id": "screenstudio-windows",
+        "name": "ScreenStudio Windows",
+        "stack": [
+          "C#",
+          "WinUI 3",
+          ".NET 10",
+          "Direct3D/DXGI",
+          "WASAPI",
+          "SkiaSharp",
+          "FFmpeg"
+        ],
+        "summary": "Windows screen recorder and non-destructive editor with separate media/interaction tracks and a shared preview/export pipeline."
+      },
+      {
+        "id": "slateclean",
+        "name": "SlateClean",
+        "stack": [
+          "C#",
+          ".NET 10",
+          "WPF",
+          "SQLite"
+        ],
+        "summary": "Windows storage review utility with background filesystem indexing, cached search, and explicit review before cleanup."
+      },
+      {
+        "id": "canvas-ai",
+        "name": "Canvas AI",
+        "stack": [
+          "Next.js",
+          "TypeScript",
+          "Gemini",
+          "WebContainers"
+        ],
+        "summary": "Six-stage website generation pipeline with in-browser WebContainer previews and diff-based incremental edits."
+      }
+    ]
   },
   "citadelLandmarks": [
     {
       "id": "vinyldeck",
-      "landmarkName": "Acoustic Turntable Pavilion",
+      "landmarkName": "Turntable Pavilion",
       "coordinates": [
         -3.2,
         0.4,
@@ -22,7 +118,9 @@
       ],
       "accentColor": "#10E080",
       "name": "VinylDeck",
-      "tagline": "Cinematic desktop vinyl turntable synced live to Windows media sessions.",
+      "version": "v2.3.2",
+      "tagline": "Windows desktop turntable synced live to system media playback.",
+      "interactiveToy": "Click or drag the 3D platter to scratch and toggle 33.33 RPM spin-down inertia.",
       "stack": [
         "Tauri",
         "Rust",
@@ -33,14 +131,14 @@
       "githubUrl": "https://github.com/ItsRudraksh/vinyldeck",
       "liveUrl": "https://vinyldeck.netlify.app/",
       "highlights": [
-        "Bridges native Windows System Media Transport Controls via Rust/Tauri.",
-        "Real-time album-art color extraction and spinning platter physics.",
-        "Ultra-low memory footprint compared to Electron desktop players."
+        "Reads live Windows media sessions via Rust/SMTC with synced transport controls.",
+        "33.33 RPM vinyl rotation, inertial spin-down, word-timed lyrics, and album-art ambient palettes.",
+        "Published v2.3.2 Windows x64 EXE/MSI installers with tray, mini-player, and full-screen modes."
       ]
     },
     {
       "id": "cadence",
-      "landmarkName": "Tactile Switch Observatory",
+      "landmarkName": "Acoustic Workbench",
       "coordinates": [
         3.0,
         0.5,
@@ -48,24 +146,26 @@
       ],
       "accentColor": "#38BDF8",
       "name": "Cadence",
-      "tagline": "3D mechanical RGB keyboard studio, switch acoustics simulator & typing metrics lab.",
+      "tagline": "3D mechanical keyboard studio with switch acoustics and typing telemetry.",
+      "interactiveToy": "Tap keys on the 3D board to trigger synthesized mechanical switch thock and per-key RGB ripples.",
       "stack": [
-        "TypeScript",
         "React",
-        "3D WebGL",
-        "Web Audio API"
+        "TypeScript",
+        "Three.js",
+        "WebGL",
+        "Web Audio"
       ],
       "githubUrl": "https://github.com/ItsRudraksh/cadence",
-      "liveUrl": "https://cadennce.netlify.app",
+      "liveUrl": "https://cadennce.netlify.app/",
       "highlights": [
-        "Interactive 3D mechanical keyboard with customizable RGB lighting modes.",
-        "Per-key acoustic switch synthesis and live WPM/latency telemetry.",
-        "Tactile visual feedback engineered for 120Hz displays."
+        "Exploded mechanical assembly supporting three keyboard layouts and five camera presets.",
+        "GPU-driven per-key lighting paired with Web Audio switch acoustics.",
+        "Live WPM and accuracy telemetry backed by dedicated typing and RGB test suites."
       ]
     },
     {
       "id": "kinema",
-      "landmarkName": "Celestial Screening Dome",
+      "landmarkName": "Screening Dome",
       "coordinates": [
         0.0,
         1.2,
@@ -73,25 +173,27 @@
       ],
       "accentColor": "#F59E0B",
       "name": "Kinema",
-      "tagline": "Interactive cinema atlas and screening diary with TMDB discovery & 3D globe.",
+      "tagline": "Interactive 3D cinema atlas and cloud-synced screening diary.",
+      "interactiveToy": "Spin the glowing 3D globe inside the dome to sweep cinema meridians.",
       "stack": [
+        "Next.js",
         "TypeScript",
-        "React",
-        "3D Globe",
-        "TMDB API",
-        "Cloud Sync"
+        "Three.js",
+        "GLSL",
+        "Neon PostgreSQL",
+        "Drizzle"
       ],
       "githubUrl": "https://github.com/ItsRudraksh/kinema",
       "liveUrl": "https://kinema-atlas.vercel.app/",
       "highlights": [
-        "Explore world cinema geographically on an interactive 3D globe.",
-        "Real-time TMDB metadata discovery paired with personal screening diary.",
-        "Persistent cloud synchronization across devices."
+        "Draggable instanced poster globe with a shared texture atlas and custom GLSL shaders.",
+        "TMDB search, regional streaming lookup, and Clerk-authenticated diary sync on Neon/Drizzle.",
+        "Built with touch controls, reduced-motion support, and a clean WebGL fallback."
       ]
     },
     {
       "id": "sketchsql",
-      "landmarkName": "Schema Foundry Tower",
+      "landmarkName": "Schema Foundry",
       "coordinates": [
         -2.8,
         0.6,
@@ -99,24 +201,26 @@
       ],
       "accentColor": "#A855F7",
       "name": "SketchSQL",
-      "tagline": "Visual database schema editor with SQL import, DDL export & AI-assisted design.",
+      "tagline": "Visual database schema editor with bidirectional SQL import and DDL export.",
+      "interactiveToy": "Pulse the relational conduit beams between the twin schema towers.",
       "stack": [
-        "JavaScript",
-        "Canvas/Graph",
-        "SQL Parser",
-        "AI Workflow"
+        "React",
+        "ReactFlow",
+        "Python",
+        "FastAPI",
+        "IndexedDB"
       ],
       "githubUrl": "https://github.com/ItsRudraksh/sketchsql",
-      "liveUrl": "https://sketchsql.netlify.app",
+      "liveUrl": "https://sketchsql.netlify.app/",
       "highlights": [
-        "Bidirectional visual ER-diagram editing with live SQL DDL generation.",
-        "Instant SQL script ingestion to auto-layout relational tables.",
-        "AI-assisted schema critique and index recommendations."
+        "Visual ER editing with CREATE TABLE import, dependency-ordered MySQL/PostgreSQL DDL, and ORM exports.",
+        "Fixed quoted-default round-trip regressions across both SQL dialects with automated FastAPI and generator tests.",
+        "Local IndexedDB persistence paired with schema-aware AI assistance."
       ]
     },
     {
       "id": "voxa",
-      "landmarkName": "Resonance Voice Spire",
+      "landmarkName": "Voice Spire",
       "coordinates": [
         2.9,
         0.6,
@@ -124,24 +228,26 @@
       ],
       "accentColor": "#EC4899",
       "name": "Voxa",
-      "tagline": "Local-first audiobook generator powered by Kokoro TTS and in-browser library.",
+      "tagline": "Local-first audiobook generator powered by Kokoro TTS and FFmpeg.",
+      "interactiveToy": "Click the spire rings to fire an acoustic waveform pulse.",
       "stack": [
-        "JavaScript",
+        "Python",
+        "FastAPI",
+        "PyTorch",
         "Kokoro TTS",
-        "Document Ingestion",
-        "Local Audio"
+        "FFmpeg"
       ],
       "githubUrl": "https://github.com/ItsRudraksh/voxa",
       "liveUrl": "https://github.com/ItsRudraksh/voxa",
       "highlights": [
-        "100% local neural speech synthesis using Kokoro TTS with zero API cost.",
-        "Automated document ingestion, chapter chunking, and playback resume.",
-        "Built-in browser library for offline listening."
+        "Ingests text and documents into an asynchronous local job queue for chaptered audiobook generation.",
+        "Runs Kokoro neural TTS locally with FFmpeg assembly and a built-in browser playback library.",
+        "Includes a desktop launcher and automated backend tests across ingestion and generation routes."
       ]
     },
     {
       "id": "unilens",
-      "landmarkName": "Horizon Compass Archive",
+      "landmarkName": "Compass Archive",
       "coordinates": [
         0.2,
         0.3,
@@ -149,18 +255,20 @@
       ],
       "accentColor": "#14B8A6",
       "name": "UniLens",
-      "tagline": "Accredited online degrees comparison platform built for Indian students.",
+      "tagline": "Online degree comparison directory with fuzzy search and shareable tables.",
+      "interactiveToy": "Rotate the compass arch to align programme comparison beacons.",
       "stack": [
-        "HTML5",
-        "JavaScript",
-        "Structured Comparison",
-        "Vercel"
+        "Next.js",
+        "TypeScript",
+        "Fuse.js",
+        "Tailwind CSS"
       ],
       "githubUrl": "https://github.com/ItsRudraksh/unilens",
-      "liveUrl": "https://unilenss.vercel.app",
+      "liveUrl": "https://unilenss.vercel.app/",
       "highlights": [
-        "Side-by-side UGC-DEB accreditation, fee structure, and curriculum filtering.",
-        "Clean, fast static architecture optimized for mobile bandwidth."
+        "Responsive directory with Fuse.js fuzzy search and structured programme profiles.",
+        "Persisted, shareable side-by-side comparison for up to three programmes.",
+        "Clean static delivery built for fast mobile browsing."
       ]
     }
   ]
