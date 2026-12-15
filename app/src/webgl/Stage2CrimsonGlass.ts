@@ -29,6 +29,7 @@ export class Stage2CrimsonGlass {
   private readonly curtainMat: THREE.ShaderMaterial;
   private readonly blitMat: THREE.ShaderMaterial;
   private readonly silhouetteMat: THREE.ShaderMaterial;
+  private readonly bustPbrMat: THREE.MeshStandardMaterial;
   private readonly refractionMat: THREE.ShaderMaterial;
 
   private readonly silhouetteGroup = new THREE.Group();
@@ -43,10 +44,15 @@ export class Stage2CrimsonGlass {
   private fallbackShards: THREE.Group | null = null;
   private loadedSilhouetteClone: THREE.Group | null = null;
   private loadedShardsClone: THREE.Group | null = null;
+  private readonly clonedShardGeos: THREE.BufferGeometry[] = [];
 
   private readonly dustGeo: THREE.BufferGeometry;
   private readonly dustMat: THREE.ShaderMaterial;
   private readonly fallbackMatcapTex: THREE.DataTexture;
+
+  private readonly scratchBox = new THREE.Box3();
+  private readonly scratchCenter = new THREE.Vector3();
+  private readonly scratchSize = new THREE.Vector3();
 
   private smoothParallaxX = 0;
   private smoothParallaxY = 0;
@@ -56,12 +62,13 @@ export class Stage2CrimsonGlass {
     const fboH = Math.max(1, height);
 
     this.sceneFBO = new THREE.WebGLRenderTarget(fboW, fboH, {
-      minFilter: THREE.LinearFilter,
+      minFilter: THREE.LinearMipmapLinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
       type: rtType,
       depthBuffer: true,
       stencilBuffer: false,
+      generateMipmaps: true,
     });
 
     this.fallbackMatcapTex = createFallbackMatcap();
@@ -86,7 +93,16 @@ export class Stage2CrimsonGlass {
     curtainQuad.renderOrder = -10;
     this.bgScene.add(curtainQuad);
 
-    // 2. Sculpted focal silhouette in front of curtains
+    // 2. Sculpted focal silhouette in front of curtains with studio 3-point crimson/ivory lighting
+    const studioHemi = new THREE.HemisphereLight(0xffe6ea, 0x1d0409, 0.45);
+    const keyLight = new THREE.DirectionalLight(0xfff0f2, 2.45);
+    keyLight.position.set(-3.2, 3.6, 4.4);
+    const crimsonRimLight = new THREE.DirectionalLight(0xff2654, 3.6);
+    crimsonRimLight.position.set(3.8, 1.6, -3.2);
+    const cyanKicker = new THREE.DirectionalLight(0x7ce8ff, 0.85);
+    cyanKicker.position.set(-2.8, -1.8, -2.5);
+    this.bgScene.add(studioHemi, keyLight, crimsonRimLight, cyanKicker);
+
     this.silhouetteMat = new THREE.ShaderMaterial({
       toneMapped: false,
       uniforms: {
@@ -100,8 +116,17 @@ export class Stage2CrimsonGlass {
       fragmentShader: matcapRimFrag,
     });
 
+    this.bustPbrMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#2B141B'),
+      metalness: 0.24,
+      roughness: 0.22,
+      envMapIntensity: 1.4,
+      emissive: new THREE.Color('#3D0514'),
+      emissiveIntensity: 0.24,
+    });
+
     this.buildFallbackSilhouette();
-    this.silhouetteGroup.position.set(0, 0, -0.8);
+    this.silhouetteGroup.position.set(0, -0.04, -0.85);
     this.bgScene.add(this.silhouetteGroup);
 
     // Dust motes in crimson spotlight (soft circular bokeh)
@@ -162,7 +187,7 @@ export class Stage2CrimsonGlass {
         uniform sampler2D tScene;
         varying vec2 vUv;
         void main() {
-          gl_FragColor = vec4(texture2D(tScene, vUv).rgb, 1.0);
+          gl_FragColor = vec4(textureLod(tScene, vUv, 0.0).rgb, 1.0);
         }
       `,
     });
@@ -179,7 +204,9 @@ export class Stage2CrimsonGlass {
       uniforms: {
         tScene: { value: this.sceneFBO.texture },
         uResolution: { value: new THREE.Vector2(fboW, fboH) },
-        uChromaticAberration: { value: 0.42 },
+        uChromaticAberration: { value: 0.45 },
+        uRoughness: { value: 0.14 },
+        uTime: { value: 0 },
       },
       vertexShader: matcapRimVert,
       fragmentShader: refractionFrag,
@@ -195,10 +222,10 @@ export class Stage2CrimsonGlass {
     const group = new THREE.Group();
     const bodyGeo = new THREE.IcosahedronGeometry(0.88, 2);
     bodyGeo.scale(0.75, 1.45, 0.72);
-    group.add(new THREE.Mesh(bodyGeo, this.silhouetteMat));
+    group.add(new THREE.Mesh(bodyGeo, this.bustPbrMat));
 
     const haloGeo = new THREE.TorusGeometry(1.45, 0.035, 14, 64);
-    const halo = new THREE.Mesh(haloGeo, this.silhouetteMat);
+    const halo = new THREE.Mesh(haloGeo, this.bustPbrMat);
     halo.rotation.set(0.35, -0.45, 0.15);
     group.add(halo);
 
@@ -211,7 +238,7 @@ export class Stage2CrimsonGlass {
     const count = 16;
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2;
-      const radius = 1.15 + (i % 3) * 0.72;
+      const radius = 1.48 + (i % 3) * 0.65;
       const geo = new THREE.ConeGeometry(0.28 + (i % 4) * 0.08, 1.05 + (i % 3) * 0.35, 3 + (i % 3));
       const mesh = new THREE.Mesh(geo, this.refractionMat);
       mesh.position.set(
@@ -231,7 +258,29 @@ export class Stage2CrimsonGlass {
     this.shardCluster.add(group);
   }
 
+  private normalizeFocalObject(obj: THREE.Object3D, targetHeight = 2.75): void {
+    obj.updateMatrixWorld(true);
+    this.scratchBox.setFromObject(obj);
+    this.scratchBox.getSize(this.scratchSize);
+    this.scratchBox.getCenter(this.scratchCenter);
+    const maxDim = Math.max(this.scratchSize.x, this.scratchSize.y, this.scratchSize.z, 0.001);
+    const normScale = targetHeight / maxDim;
+    obj.scale.multiplyScalar(normScale);
+    obj.position.set(
+      -this.scratchCenter.x * normScale,
+      -this.scratchCenter.y * normScale,
+      -this.scratchCenter.z * normScale
+    );
+  }
+
   public attachAssets(vault: AssetVault): void {
+    if (vault.envMaps.studio) {
+      this.bgScene.environment = vault.envMaps.studio;
+      this.bgScene.environmentIntensity = 0.95;
+      this.glassScene.environment = vault.envMaps.studio;
+      this.glassScene.environmentIntensity = 0.85;
+    }
+
     if (vault.textures.matcapChrome) {
       this.silhouetteMat.uniforms.tMatcap.value = vault.textures.matcapChrome;
     }
@@ -245,9 +294,10 @@ export class Stage2CrimsonGlass {
         focalHand.traverse((child) => {
           const mesh = child as THREE.Mesh;
           if (mesh.isMesh) {
-            mesh.material = this.silhouetteMat;
+            mesh.material = this.bustPbrMat;
           }
         });
+        this.normalizeFocalObject(focalHand);
         if (this.fallbackSilhouette) {
           this.silhouetteGroup.remove(this.fallbackSilhouette);
           this.fallbackSilhouette.traverse((c) => {
@@ -264,9 +314,10 @@ export class Stage2CrimsonGlass {
         handClone.traverse((child) => {
           const mesh = child as THREE.Mesh;
           if (mesh.isMesh) {
-            mesh.material = this.silhouetteMat;
+            mesh.material = this.bustPbrMat;
           }
         });
+        this.normalizeFocalObject(handClone);
         if (this.fallbackSilhouette) {
           this.silhouetteGroup.remove(this.fallbackSilhouette);
           this.fallbackSilhouette.traverse((c) => {
@@ -284,6 +335,28 @@ export class Stage2CrimsonGlass {
       clone.traverse((child) => {
         const mesh = child as THREE.Mesh;
         if (mesh.isMesh) {
+          // Recenter each prism around its own centroid and keep central bust face clear
+          if (mesh.geometry) {
+            const geo = mesh.geometry.clone();
+            geo.computeBoundingBox();
+            if (geo.boundingBox) {
+              geo.boundingBox.getCenter(this.scratchCenter);
+              geo.translate(-this.scratchCenter.x, -this.scratchCenter.y, -this.scratchCenter.z);
+              const radialXY = Math.hypot(this.scratchCenter.x, this.scratchCenter.y);
+              if (radialXY < 1.68) {
+                const ang =
+                  radialXY > 0.05
+                    ? Math.atan2(this.scratchCenter.y, this.scratchCenter.x)
+                    : idx * 2.1;
+                const pushR = 1.78 + (idx % 3) * 0.22;
+                this.scratchCenter.x = Math.cos(ang) * pushR;
+                this.scratchCenter.y = Math.sin(ang) * pushR * 0.72;
+              }
+              mesh.position.add(this.scratchCenter);
+            }
+            mesh.geometry = geo;
+            this.clonedShardGeos.push(geo);
+          }
           mesh.material = this.refractionMat;
           this.shardEntries.push({
             obj: mesh,
@@ -346,12 +419,12 @@ export class Stage2CrimsonGlass {
 
     this.silhouetteGroup.rotation.y = Math.sin(elapsed * 0.38) * 0.22 + this.smoothParallaxX * 0.28;
     this.silhouetteGroup.rotation.x = -this.smoothParallaxY * 0.14;
-    this.silhouetteGroup.position.y = 0.28 + Math.sin(elapsed * 0.9) * 0.06;
+    this.silhouetteGroup.position.y = -0.04 + Math.sin(elapsed * 0.9) * 0.05;
 
-    this.camera.position.z = 5.65 - localT * 0.95;
+    this.camera.position.z = 5.45 - localT * 0.9;
     this.camera.position.x = this.smoothParallaxX * 0.28;
     this.camera.position.y = this.smoothParallaxY * 0.18;
-    this.camera.lookAt(0, 0, -0.3);
+    this.camera.lookAt(0, 0.05, -0.4);
 
     // 1. Render background crimson velvet + sculpted focal silhouette into sceneFBO
     renderer.setRenderTarget(this.sceneFBO);
@@ -359,18 +432,20 @@ export class Stage2CrimsonGlass {
     renderer.render(this.bgScene, this.camera);
 
     // 2. Animate crystal shard cluster & refract sceneFBO in foreground pass
-    this.shardCluster.rotation.y = this.smoothParallaxX * 0.42 + elapsed * 0.08 + localT * 0.45;
-    this.shardCluster.rotation.x = -this.smoothParallaxY * 0.28 + Math.sin(elapsed * 0.45) * 0.05;
+    this.shardCluster.rotation.y = this.smoothParallaxX * 0.22 + elapsed * 0.05 + localT * 0.24;
+    this.shardCluster.rotation.x = -this.smoothParallaxY * 0.18 + Math.sin(elapsed * 0.45) * 0.04;
 
     for (let i = 0; i < this.shardEntries.length; i++) {
       const entry = this.shardEntries[i];
-      entry.obj.rotation.x = entry.baseRot.x + Math.sin(elapsed * 0.55 + entry.phase) * 0.12;
-      entry.obj.rotation.y = entry.baseRot.y + elapsed * 0.14;
+      entry.obj.rotation.x = entry.baseRot.x + Math.sin(elapsed * 0.55 + entry.phase) * 0.16;
+      entry.obj.rotation.y = entry.baseRot.y + elapsed * 0.22;
+      entry.obj.rotation.z = entry.baseRot.z + Math.cos(elapsed * 0.45 + entry.phase) * 0.1;
     }
 
     this.refractionMat.uniforms.tScene.value = this.sceneFBO.texture;
+    this.refractionMat.uniforms.uTime.value = elapsed;
     this.refractionMat.uniforms.uChromaticAberration.value =
-      0.42 + Math.min(0.5, Math.abs(velocity) * 0.65);
+      0.45 + Math.min(0.5, Math.abs(velocity) * 0.65);
 
     renderer.setRenderTarget(outputTarget);
     renderer.clear();
@@ -383,6 +458,7 @@ export class Stage2CrimsonGlass {
     this.curtainMat.dispose();
     this.blitMat.dispose();
     this.silhouetteMat.dispose();
+    this.bustPbrMat.dispose();
     this.refractionMat.dispose();
     this.dustGeo.dispose();
     this.dustMat.dispose();
@@ -398,6 +474,9 @@ export class Stage2CrimsonGlass {
         const m = c as THREE.Mesh;
         if (m.geometry) m.geometry.dispose();
       });
+    }
+    for (const geo of this.clonedShardGeos) {
+      geo.dispose();
     }
   }
 }

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 export interface VaultTextures {
   frost: THREE.Texture | null;
@@ -9,6 +11,13 @@ export interface VaultTextures {
   matcapChrome: THREE.Texture | null;
   noiseFbmLut: THREE.Texture | null;
   worldCitadelBaseline: THREE.Texture | null;
+  citadelContactShadow: THREE.Texture | null;
+}
+
+export interface VaultEnvMaps {
+  warehouse: THREE.Texture | null;
+  studio: THREE.Texture | null;
+  dawn: THREE.Texture | null;
 }
 
 export interface VaultModels {
@@ -40,8 +49,8 @@ function disposeObjectSubtree(root: THREE.Object3D): void {
 }
 
 /**
- * Coordinates Draco GLB + WebP/PNG texture loading with GPU pre-upload (`renderer.initTexture`)
- * and deterministic progress reporting (0..100).
+ * Coordinates Draco GLB + WebP/PNG texture + PMREM HDRI loading with GPU pre-upload
+ * (`renderer.initTexture`) and deterministic progress reporting (0..100).
  */
 export class AssetVault {
   public readonly textures: VaultTextures = {
@@ -51,6 +60,13 @@ export class AssetVault {
     matcapChrome: null,
     noiseFbmLut: null,
     worldCitadelBaseline: null,
+    citadelContactShadow: null,
+  };
+
+  public readonly envMaps: VaultEnvMaps = {
+    warehouse: null,
+    studio: null,
+    dawn: null,
   };
 
   public readonly models: VaultModels = {
@@ -67,6 +83,8 @@ export class AssetVault {
   private readonly dracoLoader: DRACOLoader;
   private readonly gltfLoader: GLTFLoader;
   private readonly textureLoader: THREE.TextureLoader;
+  private readonly rgbeLoader: RGBELoader;
+  private readonly envTargets: THREE.WebGLRenderTarget[] = [];
   private disposed = false;
 
   constructor() {
@@ -78,13 +96,16 @@ export class AssetVault {
     this.gltfLoader.setDRACOLoader(this.dracoLoader);
 
     this.textureLoader = new THREE.TextureLoader();
+
+    this.rgbeLoader = new RGBELoader();
+    this.rgbeLoader.setDataType(THREE.HalfFloatType);
   }
 
   public async loadAll(
     renderer: THREE.WebGLRenderer,
     onProgress?: (progress: number) => void
   ): Promise<void> {
-    const totalItems = 11;
+    const totalItems = 15;
     let completed = 0;
 
     const bumpProgress = () => {
@@ -133,43 +154,115 @@ export class AssetVault {
       }
     };
 
-    const [
-      frost,
-      frostNormal,
-      matcapEmerald,
-      matcapChrome,
-      noiseFbmLut,
-      worldCitadelBaseline,
-      loaderHandMonolith,
-      glassShards,
-      shatterShards,
-      portalTunnel,
-      citadelIsland,
-    ] = await Promise.all([
-      loadTex('/assets/textures/frost.webp', THREE.SRGBColorSpace, THREE.MirroredRepeatWrapping),
-      loadTex('/assets/textures/frost_normal.webp', THREE.NoColorSpace, THREE.MirroredRepeatWrapping),
-      loadTex(
-        '/assets/textures/matcap_emerald_obsidian.webp',
-        THREE.SRGBColorSpace,
-        THREE.ClampToEdgeWrapping
-      ),
-      loadTex(
-        '/assets/textures/matcap_liquid_chrome.webp',
-        THREE.SRGBColorSpace,
-        THREE.ClampToEdgeWrapping
-      ),
-      loadTex('/assets/textures/noise_fbm_lut.png', THREE.NoColorSpace, THREE.RepeatWrapping),
-      loadTex(
-        '/assets/textures/world_citadel_baseline.webp',
-        THREE.SRGBColorSpace,
-        THREE.ClampToEdgeWrapping
-      ),
-      loadGlb('/assets/models/loader_hand_monolith.glb'),
-      loadGlb('/assets/models/glass_shards.glb'),
-      loadGlb('/assets/models/shatter_shards.glb'),
-      loadGlb('/assets/models/portal_tunnel.glb'),
-      loadGlb('/assets/models/citadel_island.glb'),
-    ]);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+
+    const loadEnv = async (
+      primaryUrl: string,
+      fallbackUrl: string
+    ): Promise<THREE.Texture | null> => {
+      try {
+        let hdr: THREE.DataTexture | null = null;
+        try {
+          hdr = await this.rgbeLoader.loadAsync(primaryUrl);
+        } catch {
+          hdr = await this.rgbeLoader.loadAsync(fallbackUrl);
+        }
+        if (this.disposed) {
+          hdr?.dispose();
+          return null;
+        }
+        hdr.mapping = THREE.EquirectangularReflectionMapping;
+        const rt = pmrem.fromEquirectangular(hdr);
+        hdr.dispose();
+        this.envTargets.push(rt);
+        return rt.texture;
+      } catch {
+        if (this.disposed) return null;
+        try {
+          const roomEnv = new RoomEnvironment();
+          const rt = pmrem.fromScene(roomEnv, 0.04);
+          roomEnv.dispose();
+          this.envTargets.push(rt);
+          return rt.texture;
+        } catch {
+          return null;
+        }
+      } finally {
+        bumpProgress();
+      }
+    };
+
+    let frost: THREE.Texture | null = null;
+    let frostNormal: THREE.Texture | null = null;
+    let matcapEmerald: THREE.Texture | null = null;
+    let matcapChrome: THREE.Texture | null = null;
+    let noiseFbmLut: THREE.Texture | null = null;
+    let worldCitadelBaseline: THREE.Texture | null = null;
+    let citadelContactShadow: THREE.Texture | null = null;
+    let loaderHandMonolith: THREE.Group | null = null;
+    let glassShards: THREE.Group | null = null;
+    let shatterShards: THREE.Group | null = null;
+    let portalTunnel: THREE.Group | null = null;
+    let citadelIsland: THREE.Group | null = null;
+    let warehouseEnv: THREE.Texture | null = null;
+    let studioEnv: THREE.Texture | null = null;
+    let dawnEnv: THREE.Texture | null = null;
+
+    try {
+      [
+        frost,
+        frostNormal,
+        matcapEmerald,
+        matcapChrome,
+        noiseFbmLut,
+        worldCitadelBaseline,
+        citadelContactShadow,
+        loaderHandMonolith,
+        glassShards,
+        shatterShards,
+        portalTunnel,
+        citadelIsland,
+        warehouseEnv,
+        studioEnv,
+        dawnEnv,
+      ] = await Promise.all([
+        loadTex('/assets/textures/frost.webp', THREE.SRGBColorSpace, THREE.MirroredRepeatWrapping),
+        loadTex('/assets/textures/frost_normal.webp', THREE.NoColorSpace, THREE.MirroredRepeatWrapping),
+        loadTex(
+          '/assets/textures/matcap_emerald_obsidian.webp',
+          THREE.SRGBColorSpace,
+          THREE.ClampToEdgeWrapping
+        ),
+        loadTex(
+          '/assets/textures/matcap_liquid_chrome.webp',
+          THREE.SRGBColorSpace,
+          THREE.ClampToEdgeWrapping
+        ),
+        loadTex('/assets/textures/noise_fbm_lut.png', THREE.NoColorSpace, THREE.RepeatWrapping),
+        loadTex(
+          '/assets/textures/world_citadel_baseline.webp',
+          THREE.SRGBColorSpace,
+          THREE.ClampToEdgeWrapping
+        ),
+        loadTex(
+          '/assets/textures/citadel_contact_shadow.webp',
+          THREE.SRGBColorSpace,
+          THREE.ClampToEdgeWrapping
+        ),
+        loadGlb('/assets/models/loader_hand_monolith.glb'),
+        loadGlb('/assets/models/glass_shards.glb'),
+        loadGlb('/assets/models/shatter_shards.glb'),
+        loadGlb('/assets/models/portal_tunnel.glb'),
+        loadGlb('/assets/models/citadel_island.glb'),
+        loadEnv('/assets/hdr/empty_warehouse_01_1k.hdr', '/assets/hdr/empty_warehouse_01_2k.hdr'),
+        loadEnv('/assets/hdr/brown_photostudio_02_1k.hdr', '/assets/hdr/brown_photostudio_02_2k.hdr'),
+        loadEnv('/assets/hdr/kiara_1_dawn_1k.hdr', '/assets/hdr/kiara_1_dawn_2k.hdr'),
+      ]);
+    } finally {
+      pmrem.dispose();
+      renderer.setRenderTarget(null);
+    }
 
     if (this.disposed) return;
 
@@ -179,6 +272,11 @@ export class AssetVault {
     this.textures.matcapChrome = matcapChrome;
     this.textures.noiseFbmLut = noiseFbmLut;
     this.textures.worldCitadelBaseline = worldCitadelBaseline;
+    this.textures.citadelContactShadow = citadelContactShadow;
+
+    this.envMaps.warehouse = warehouseEnv;
+    this.envMaps.studio = studioEnv;
+    this.envMaps.dawn = dawnEnv;
 
     this.models.loaderHandMonolith = loaderHandMonolith;
     this.models.glassShards = glassShards;
@@ -199,6 +297,11 @@ export class AssetVault {
     for (const tex of texList) {
       tex?.dispose();
     }
+
+    for (const rt of this.envTargets) {
+      rt.dispose();
+    }
+    this.envTargets.length = 0;
 
     const modelList = Object.values(this.models) as Array<THREE.Group | null>;
     for (const model of modelList) {

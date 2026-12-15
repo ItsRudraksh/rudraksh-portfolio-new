@@ -1,0 +1,161 @@
+{
+  "url": "http://127.0.0.1:4173",
+  "timestamp": "2026-12-15T10:11:42.872Z",
+  "errors": [],
+  "warnings": [],
+  "totalBytes": 8950674,
+  "totalMB": 8.536,
+  "transferCount": 28,
+  "largestAssets": [
+    {
+      "url": "/assets/hdr/empty_warehouse_01_1k.hdr",
+      "bytes": 1672140
+    },
+    {
+      "url": "/assets/hdr/brown_photostudio_02_1k.hdr",
+      "bytes": 1648130
+    },
+    {
+      "url": "/assets/hdr/kiara_1_dawn_1k.hdr",
+      "bytes": 1475077
+    },
+    {
+      "url": "/assets/models/citadel_island.glb",
+      "bytes": 1070932
+    },
+    {
+      "url": "/assets/index-ieNYBkiO.js",
+      "bytes": 604239
+    },
+    {
+      "url": "/assets/three-DlePjH9u.js",
+      "bytes": 534216
+    },
+    {
+      "url": "/assets/textures/world_citadel_baseline.webp",
+      "bytes": 526800
+    },
+    {
+      "url": "/assets/textures/noise_fbm_lut.png",
+      "bytes": 332719
+    }
+  ],
+  "fps": 60,
+  "engineFps": 60,
+  "dpr": 1,
+  "meltRatio": 0.13,
+  "mobileSwipeProgress": 0.3312,
+  "webglRenderer": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "isSoftwareRenderer": false,
+  "stagePixelStats": {
+    "01_frost_gate": {
+      "pngBytes": 1663798,
+      "nonBlank": true,
+      "meanR": 44.1,
+      "meanG": 82.3,
+      "meanB": 85.6,
+      "meanLuma": 74.4,
+      "minLuma": 21.9,
+      "maxLuma": 236.4,
+      "lumaRange": 214.5,
+      "stdDevLuma": 31.2,
+      "colorBuckets": 174
+    },
+    "02_crimson_refraction": {
+      "pngBytes": 1460379,
+      "nonBlank": true,
+      "meanR": 78.8,
+      "meanG": 20.5,
+      "meanB": 28.6,
+      "meanLuma": 33.5,
+      "minLuma": 1.3,
+      "maxLuma": 224.6,
+      "lumaRange": 223.3,
+      "stdDevLuma": 37.33,
+      "colorBuckets": 243
+    },
+    "03_blueprint_burn": {
+      "pngBytes": 2072214,
+      "nonBlank": true,
+      "meanR": 45.7,
+      "meanG": 75.6,
+      "meanB": 56.6,
+      "meanLuma": 67.9,
+      "minLuma": 7.7,
+      "maxLuma": 233.4,
+      "lumaRange": 225.7,
+      "stdDevLuma": 42.62,
+      "colorBuckets": 311
+    },
+    "04_portal_breach": {
+      "pngBytes": 1776841,
+      "nonBlank": true,
+      "meanR": 38,
+      "meanG": 98,
+      "meanB": 66.4,
+      "meanLuma": 83,
+      "minLuma": 12.6,
+      "maxLuma": 252,
+      "lumaRange": 239.4,
+      "stdDevLuma": 63.77,
+      "colorBuckets": 378
+    },
+    "05_citadel_world": {
+      "pngBytes": 1710406,
+      "nonBlank": true,
+      "meanR": 140.1,
+      "meanG": 183.1,
+      "meanB": 181.8,
+      "meanLuma": 173.9,
+      "minLuma": 25.7,
+      "maxLuma": 251,
+      "lumaRange": 225.3,
+      "stdDevLuma": 36.7,
+      "colorBuckets": 321
+    },
+    "06_open_frequency": {
+      "pngBytes": 1524899,
+      "nonBlank": true,
+      "meanR": 170,
+      "meanG": 180.4,
+      "meanB": 173.7,
+      "meanLuma": 177.7,
+      "minLuma": 11.3,
+      "maxLuma": 240,
+      "lumaRange": 228.7,
+      "stdDevLuma": 41.83,
+      "colorBuckets": 298
+    }
+  },
+  "screenshots": [
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_01_frost_gate.png",
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_02_crimson_refraction.png",
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_03_blueprint_burn.png",
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_04_portal_breach.png",
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_05_citadel_world.png",
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_05_citadel_drawer.png",
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\desktop_06_open_frequency.png",
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\mobile_01_frost_gate.png",
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\mobile_05_citadel_world.png",
+    "C:\\Coding\\portfolio-2026\\signal-zero-antigravity-portfolio-pack\\app\\qa-artifacts\\mobile_06_open_frequency.png"
+  ],
+  "checks": {
+    "assetsReady": true,
+    "canvasPresent": true,
+    "canvasNonBlank": true,
+    "frostWipeMelted": true,
+    "citadelAllLandmarksPresent": true,
+    "citadelDrawerVerified": true,
+    "citadelDrawerClosed": true,
+    "openFrequencyVisibleNoClip": true,
+    "allStagesReached": true,
+    "allStagesCanvasNonBlank": true,
+    "mobileTouchSwipeWorks": true,
+    "mobileCitadelLandmarksPresent": true,
+    "mobileOpenFrequencyVisible": true,
+    "mobileNoHorizontalOverflow": true,
+    "zeroErrors": true,
+    "wireBudgetOk": true,
+    "fpsOk": true
+  }
+}

@@ -1,17 +1,9 @@
 import * as THREE from 'three';
-import matcapRimVert from '../shaders/matcapRim.vert.glsl';
-import matcapRimFrag from '../shaders/matcapRim.frag.glsl';
 import type { AssetVault } from './AssetVault';
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
-}
-
-function createFallbackMatcap(r: number, g: number, b: number): THREE.DataTexture {
-  const tex = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1, THREE.RGBAFormat);
-  tex.needsUpdate = true;
-  return tex;
 }
 
 interface ShatterShardState {
@@ -26,7 +18,8 @@ interface ShatterShardState {
 /**
  * Stage 4 — The Portal Breach (t: 0.56 -> 0.72)
  * Radial shatter explosion (shatter_shards.glb) + high-speed camera dolly through
- * portal_tunnel.glb (FOV 45 -> 76 -> 40) into warm daylight exposure ramp for Stage 5.
+ * dark metallic obsidian portal_tunnel.glb ribs with HDR emerald SignalStrips
+ * (FOV 45 -> 76 -> 40) into warm daylight exposure ramp for Stage 5.
  */
 export class Stage4PortalBreach {
   private readonly scene = new THREE.Scene();
@@ -41,9 +34,14 @@ export class Stage4PortalBreach {
   private loadedShatterClone: THREE.Group | null = null;
   private loadedTunnelClone: THREE.Group | null = null;
 
-  private readonly shardMat: THREE.ShaderMaterial;
-  private readonly tunnelMat: THREE.ShaderMaterial;
-  private readonly portalGlowGeo = new THREE.PlaneGeometry(9.5, 9.5);
+  private readonly shardMat: THREE.MeshStandardMaterial;
+  private readonly ribPbrMat: THREE.MeshStandardMaterial;
+  private readonly stripEmissiveMat: THREE.MeshStandardMaterial;
+
+  private readonly tunnelKeyLight: THREE.PointLight;
+  private readonly portalRimLight: THREE.PointLight;
+
+  private readonly portalGlowGeo = new THREE.PlaneGeometry(11.5, 11.5);
   private readonly portalGlowMat: THREE.ShaderMaterial;
   private readonly portalGlowMesh: THREE.Mesh;
 
@@ -51,11 +49,8 @@ export class Stage4PortalBreach {
   private readonly streakGeo: THREE.BufferGeometry;
   private readonly streakMat: THREE.ShaderMaterial;
 
-  private readonly fallbackChromeTex: THREE.DataTexture;
-  private readonly fallbackEmeraldTex: THREE.DataTexture;
-
   private readonly bgObsidian = new THREE.Color('#050A08');
-  private readonly bgTunnel = new THREE.Color('#0D2B23');
+  private readonly bgTunnel = new THREE.Color('#0B241E');
   private readonly bgDaylight = new THREE.Color('#DCECF5');
   private readonly scratchBg = new THREE.Color();
   private readonly scratchBox = new THREE.Box3();
@@ -66,34 +61,44 @@ export class Stage4PortalBreach {
 
   constructor() {
     this.scene.background = new THREE.Color('#050A08');
-    this.fallbackChromeTex = createFallbackMatcap(210, 225, 225);
-    this.fallbackEmeraldTex = createFallbackMatcap(16, 150, 95);
 
-    this.shardMat = new THREE.ShaderMaterial({
-      toneMapped: false,
+    // Interior emerald & cool cyan lights so metallic obsidian ribs gleam
+    const tunnelAmbient = new THREE.HemisphereLight(0x88f5d0, 0x040b09, 0.45);
+    const tunnelAccentDir = new THREE.DirectionalLight(0xa7f3d0, 1.15);
+    tunnelAccentDir.position.set(2.4, 3.2, 5.0);
+    this.tunnelKeyLight = new THREE.PointLight(0x10e080, 22.0, 28, 1.5);
+    this.tunnelKeyLight.position.set(0, 0.4, -1.5);
+    this.portalRimLight = new THREE.PointLight(0x5eead4, 28.0, 34, 1.35);
+    this.portalRimLight.position.set(0, 0.5, -19.5);
+    this.scene.add(tunnelAmbient, tunnelAccentDir, this.tunnelKeyLight, this.portalRimLight);
+
+    // Metallic obsidian shatter shard PBR
+    this.shardMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#14201c'),
+      metalness: 0.85,
+      roughness: 0.12,
+      envMapIntensity: 1.6,
+      emissive: new THREE.Color('#074d30'),
+      emissiveIntensity: 0.45,
       side: THREE.DoubleSide,
-      uniforms: {
-        tMatcap: { value: this.fallbackChromeTex },
-        uRimColor: { value: new THREE.Color('#10E080') },
-        uRimPower: { value: 2.2 },
-        uRimIntensity: { value: 1.45 },
-        uTime: { value: 0 },
-      },
-      vertexShader: matcapRimVert,
-      fragmentShader: matcapRimFrag,
     });
 
-    this.tunnelMat = new THREE.ShaderMaterial({
+    // Dark metallic obsidian ribs
+    this.ribPbrMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#09100e'),
+      metalness: 0.92,
+      roughness: 0.14,
+      envMapIntensity: 1.8,
+    });
+
+    // HDR emerald emissive signal strips (blooms cleanly via BloomEffect)
+    this.stripEmissiveMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#10E080'),
+      emissive: new THREE.Color('#10E080'),
+      emissiveIntensity: 3.0,
+      roughness: 0.2,
+      metalness: 0.1,
       toneMapped: false,
-      uniforms: {
-        tMatcap: { value: this.fallbackEmeraldTex },
-        uRimColor: { value: new THREE.Color('#10E080') },
-        uRimPower: { value: 1.9 },
-        uRimIntensity: { value: 1.75 },
-        uTime: { value: 0 },
-      },
-      vertexShader: matcapRimVert,
-      fragmentShader: matcapRimFrag,
     });
 
     this.buildFallbackShatter();
@@ -101,7 +106,7 @@ export class Stage4PortalBreach {
     this.scene.add(this.shatterGroup);
     this.scene.add(this.tunnelGroup);
 
-    // Warm radial exit portal aura at far end of tunnel
+    // Warm radial exit portal aura at far end of tunnel (HDR > 1.2 for BloomEffect shafts)
     this.portalGlowMat = new THREE.ShaderMaterial({
       toneMapped: false,
       transparent: true,
@@ -126,9 +131,9 @@ export class Stage4PortalBreach {
           if (r > 1.0) discard;
           float core = exp(-r * r * 6.5);
           float halo = exp(-r * r * 2.1) * 0.65;
-          vec3 col = mix(vec3(0.08, 0.85, 0.52), vec3(0.95, 0.98, 1.0), core);
-          float alpha = clamp((core + halo) * (0.65 + uProgress * 0.55), 0.0, 1.0);
-          gl_FragColor = vec4(col * (1.2 + uProgress * 0.9), alpha);
+          vec3 col = mix(vec3(0.08, 0.92, 0.56), vec3(1.1, 1.05, 0.96), core);
+          float alpha = clamp((core + halo) * (0.68 + uProgress * 0.55), 0.0, 1.0);
+          gl_FragColor = vec4(col * (1.4 + uProgress * 1.1), alpha);
         }
       `,
     });
@@ -175,7 +180,7 @@ export class Stage4PortalBreach {
           float r2 = dot(d, d);
           if (r2 > 0.25) discard;
           float glow = exp(-r2 * 16.0);
-          gl_FragColor = vec4(vec3(0.42, 0.98, 0.78) * glow * 1.15, glow * 0.85);
+          gl_FragColor = vec4(vec3(0.45, 1.15, 0.88) * glow * 1.45, glow * 0.85);
         }
       `,
     });
@@ -233,22 +238,26 @@ export class Stage4PortalBreach {
   private buildFallbackTunnel(): void {
     const group = new THREE.Group();
     for (let i = 0; i < 14; i++) {
-      const ringGeo = new THREE.TorusGeometry(2.2 - i * 0.04, 0.075, 8, 6);
-      const rib = new THREE.Mesh(ringGeo, this.tunnelMat);
+      const ringGeo = new THREE.TorusGeometry(2.3 - i * 0.04, 0.12, 8, 8);
+      const rib = new THREE.Mesh(ringGeo, this.ribPbrMat);
       rib.position.set(0, 0, -i * 1.55);
       rib.rotation.z = i * 0.22;
       group.add(rib);
+
+      const stripGeo = new THREE.TorusGeometry(2.16 - i * 0.04, 0.022, 6, 8);
+      const strip = new THREE.Mesh(stripGeo, this.stripEmissiveMat);
+      strip.position.set(0, 0, -i * 1.55 + 0.06);
+      strip.rotation.z = i * 0.22;
+      group.add(strip);
     }
     this.fallbackTunnel = group;
     this.tunnelGroup.add(group);
   }
 
   public attachAssets(vault: AssetVault): void {
-    if (vault.textures.matcapChrome) {
-      this.shardMat.uniforms.tMatcap.value = vault.textures.matcapChrome;
-    }
-    if (vault.textures.matcapEmerald) {
-      this.tunnelMat.uniforms.tMatcap.value = vault.textures.matcapEmerald;
+    if (vault.envMaps.warehouse) {
+      this.scene.environment = vault.envMaps.warehouse;
+      this.scene.environmentIntensity = 1.35;
     }
 
     if (vault.models.shatterShards && !this.loadedShatterClone) {
@@ -280,7 +289,14 @@ export class Stage4PortalBreach {
       clone.traverse((child) => {
         const mesh = child as THREE.Mesh;
         if (mesh.isMesh) {
-          mesh.material = this.tunnelMat;
+          const origName = mesh.name || '';
+          const matName =
+            !Array.isArray(mesh.material) && mesh.material ? mesh.material.name || '' : '';
+          const isSignalStrip =
+            origName.startsWith('SignalStrip_') ||
+            matName.includes('SignalStrip') ||
+            matName.includes('Strip');
+          mesh.material = isSignalStrip ? this.stripEmissiveMat : this.ribPbrMat;
         }
       });
 
@@ -342,24 +358,22 @@ export class Stage4PortalBreach {
     const explodeEase = 1 - Math.pow(1 - explodeT, 2.4);
     const shrink = p > 0.65 ? Math.max(0.001, 1 - smoothstep(0.65, 0.96, p)) : 1;
 
-    this.shardMat.uniforms.uTime.value = elapsed;
-    this.tunnelMat.uniforms.uTime.value = elapsed;
     this.streakMat.uniforms.uTime.value = elapsed;
     this.portalGlowMat.uniforms.uProgress.value = p;
 
     for (let i = 0; i < this.shardStates.length; i++) {
       const s = this.shardStates[i];
       s.mesh.position.set(
-        s.basePos.x + s.impulseDir.x * explodeEase * 3.8,
-        s.basePos.y + s.impulseDir.y * explodeEase * 2.8,
-        s.basePos.z - p * 15.2 + s.impulseDir.z * explodeEase * 1.8
+        s.basePos.x + s.impulseDir.x * explodeEase * 1.85,
+        s.basePos.y + s.impulseDir.y * explodeEase * 1.15,
+        s.basePos.z - p * 17.6 - 1.65 + s.impulseDir.z * explodeEase * 1.2
       );
       s.mesh.rotation.set(
         s.baseRot.x + s.rotSpeed.x * explodeEase,
         s.baseRot.y + s.rotSpeed.y * explodeEase,
         s.baseRot.z + s.rotSpeed.z * explodeEase
       );
-      s.mesh.scale.copy(s.baseScale).multiplyScalar(shrink * 0.72);
+      s.mesh.scale.copy(s.baseScale).multiplyScalar(shrink * 0.85);
     }
 
     // Tunnel rotation & exit portal glow
@@ -391,6 +405,7 @@ export class Stage4PortalBreach {
       3.8 - p * 19.2
     );
     this.camera.lookAt(0, 0, this.camera.position.z - 8.0);
+    this.tunnelKeyLight.position.set(0, 0.35, this.camera.position.z - 4.8);
 
     renderer.setRenderTarget(outputTarget);
     renderer.clear();
@@ -399,13 +414,12 @@ export class Stage4PortalBreach {
 
   public dispose(): void {
     this.shardMat.dispose();
-    this.tunnelMat.dispose();
+    this.ribPbrMat.dispose();
+    this.stripEmissiveMat.dispose();
     this.portalGlowGeo.dispose();
     this.portalGlowMat.dispose();
     this.streakGeo.dispose();
     this.streakMat.dispose();
-    this.fallbackChromeTex.dispose();
-    this.fallbackEmeraldTex.dispose();
 
     if (this.fallbackShatter) {
       this.fallbackShatter.traverse((c) => {

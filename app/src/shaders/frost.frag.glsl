@@ -21,36 +21,35 @@ void main() {
   vec2 normalDelta = rawN.xy * 0.68 + rawN2.xy * 0.32;
 
   // Wet glacial rim normal distortion around melted opening
-  float edgeBand = smoothstep(0.16, 0.46, melt) * (1.0 - smoothstep(0.46, 0.85, melt));
+  float revealMask = smoothstep(0.22, 0.60, melt);
+  float edgeBand = smoothstep(0.06, 0.38, revealMask) * (1.0 - smoothstep(0.56, 0.94, revealMask));
   vec2 n = normalDelta * (0.036 * (1.0 - melt * 0.85) + edgeBand * 0.028);
 
   vec2 sceneUv = clamp(vUv + n, vec2(0.002), vec2(0.998));
   vec3 sceneCol = texture2D(tScene, sceneUv).rgb;
 
-  // Frost ice sheet shading (linear RGB space)
+  // Deep moody obsidian-slate frost sheet (meanLuma ~50..75 after ACES)
   float frostTex = texture2D(tFrost, frostUv).r;
   float frostDetail = texture2D(tFrost, frostUv * 2.15 - vec2(0.24, 0.12)).r;
   float iceDensity = mix(frostTex, frostDetail, 0.36);
 
-  vec3 N = normalize(vec3(normalDelta * 1.45, 1.0));
+  vec3 N = normalize(vec3(normalDelta * 1.65, 1.0));
   vec3 lightDir = normalize(vec3(-0.35, 0.65, 0.68));
-  float spec = pow(max(dot(N, lightDir), 0.0), 22.0) * 0.38;
+  float spec = pow(max(dot(N, lightDir), 0.0), 36.0) * 0.55;
 
-  // Deep glacial cyan-slate frost with luminous center scatter
   vec2 centered = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
-  float centerRadial = exp(-dot(centered, centered) * 6.5);
-  vec3 iceBase = mix(vec3(0.18, 0.32, 0.35), vec3(0.56, 0.74, 0.75), iceDensity);
-  vec3 frostCol = iceBase + vec3(0.02, 0.24, 0.19) * centerRadial * 0.55 + vec3(spec);
+  float centerRadial = exp(-dot(centered, centered) * 10.5);
+  vec3 iceBase = mix(vec3(0.012, 0.032, 0.042), vec3(0.082, 0.15, 0.17), iceDensity);
+  vec3 frostCol = iceBase + vec3(0.008, 0.075, 0.056) * centerRadial * 0.22 + vec3(0.75, 0.95, 1.0) * spec;
 
-  // Subtle glow along the 0.12 central fracture ring
-  float fractureGlow = smoothstep(0.04, 0.12, trailMelt) * (1.0 - smoothstep(0.12, 0.28, trailMelt));
-  frostCol += vec3(0.02, 0.65, 0.36) * fractureGlow * 0.48;
+  // Crisp #10E080 glow along the seeded central crystalline fracture ring
+  float fractureGlow = smoothstep(0.06, 0.18, trailMelt) * (1.0 - smoothstep(0.18, 0.42, trailMelt));
+  frostCol += vec3(0.03, 1.05, 0.44) * fractureGlow * 0.55;
 
-  // Darkened wet ice bevel + vivid #10E080 glowing melt rim
-  float revealMask = smoothstep(0.24, 0.64, melt);
-  frostCol *= 1.0 - edgeBand * 0.25;
+  // Darkened wet ice bevel + HDR #10E080 melted ring edge (> 1.35 for optical bloom halo)
+  frostCol *= 1.0 - edgeBand * 0.38;
   vec3 col = mix(frostCol, sceneCol, revealMask);
-  col += vec3(0.02, 0.85, 0.34) * edgeBand * (0.78 + 0.1 * sin(uTime * 3.0));
+  col += vec3(0.04, 1.75, 0.72) * edgeBand * (1.0 + 0.12 * sin(uTime * 3.0));
 
   gl_FragColor = vec4(col, 1.0);
 }

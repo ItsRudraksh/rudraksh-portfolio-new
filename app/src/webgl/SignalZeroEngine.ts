@@ -71,7 +71,7 @@ export function createSignalZeroEngine(
   const initialDpr = adaptiveQuality.getDpr();
   renderer.setPixelRatio(initialDpr);
   renderer.setSize(width, height, false);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.NoToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
@@ -110,7 +110,7 @@ export function createSignalZeroEngine(
   const stage3 = new Stage3BlueprintBurn(renderer);
   const stage4 = new Stage4PortalBreach();
   const stage5 = new Stage5CitadelWorld();
-  const compositePass = new PostCompositePass(width, height, initialDpr);
+  const compositePass = new PostCompositePass(renderer, width, height, initialDpr, rtType);
 
   let disposed = false;
   let rafId = 0;
@@ -420,11 +420,10 @@ export function createSignalZeroEngine(
       renderStage(schedule.stageB, stageFboB, t, vel, dt, pointerActive);
     }
 
-    // Controlled warm-daylight exposure ramp in Stage 4 into Stage 5
+    // Controlled warm-daylight exposure ramp in Stage 4 into Stage 5 (scaled in HDR composite)
     const exposure = t >= 0.56 && t <= 0.78 ? stage4.getExposure(t) : t > 0.78 ? 1.1 : 1.08;
-    renderer.toneMappingExposure = exposure;
 
-    const vignette = THREE.MathUtils.lerp(0.34, 0.14, smoothstep(0.68, 0.78, t));
+    const vignette = THREE.MathUtils.lerp(0.36, 0.14, smoothstep(0.68, 0.78, t));
     const warpCa =
       t >= 0.56 && t <= 0.74
         ? Math.sin(((t - 0.56) / 0.18) * Math.PI) * (0.012 + Math.abs(vel) * 0.025)
@@ -435,9 +434,10 @@ export function createSignalZeroEngine(
       stageFboA.texture,
       stageFboB.texture,
       schedule.blend,
-      elapsed,
+      dt,
       vignette,
-      warpCa
+      warpCa,
+      exposure
     );
 
     const stageIdx = computeStageIndex(t);

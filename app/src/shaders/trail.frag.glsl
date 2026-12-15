@@ -39,8 +39,8 @@ void main() {
   float angle = atan(p.y, p.x);
   float crackNoise = noise2(vec2(angle * 4.5, r * 14.0 + uTime * 0.02));
   float ringDist = abs(r - 0.195 - (crackNoise - 0.5) * 0.018);
-  float seedRing = smoothstep(0.036, 0.0, ringDist) * 0.36;
-  float centerHint = smoothstep(0.185, 0.02, r) * 0.42;
+  float seedRing = smoothstep(0.026, 0.0, ringDist) * 0.42;
+  float centerHint = smoothstep(0.175, 0.05, r) * 0.68;
 
   float baseFloor = max(seedRing, centerHint);
   if (uSeed > 0.5) {

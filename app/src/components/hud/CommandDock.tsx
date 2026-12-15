@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/floating-dock';
 import rawProjectsData from '@/data/projects.json';
 import type { ProjectsDataset } from '@/types/signalZero';
+import { cn } from '@/lib/utils';
 
 const projectsData = rawProjectsData as ProjectsDataset;
 
@@ -101,13 +102,16 @@ export function CommandDock({
   return (
     <nav
       aria-label="Command Dock"
-      className="pointer-events-auto fixed right-4 bottom-4 z-30 md:right-auto md:bottom-5 md:left-1/2 md:-translate-x-1/2"
+      className={cn(
+        'pointer-events-auto fixed right-4 bottom-4 z-30 md:right-auto md:bottom-5 md:left-1/2 md:-translate-x-1/2',
+        stageIndex === 5 && 'hidden md:block'
+      )}
     >
       <Magnet padding={44} magnetStrength={14} maxOffset={8}>
         <FloatingDock
           items={items}
-          desktopClassName="signal-glass-daylight bg-transparent dark:bg-transparent border border-white/20 rounded-2xl"
-          itemClassName="bg-[#0b1813]/90 border border-white/15 text-[#F4F8F5] hover:border-[#10E080]/55"
+          desktopClassName="signal-glass-daylight rounded-2xl border border-white/18"
+          itemClassName="bg-[#0b1813]/90 border border-white/15 text-[#F4F8F5]"
         />
       </Magnet>
     </nav>

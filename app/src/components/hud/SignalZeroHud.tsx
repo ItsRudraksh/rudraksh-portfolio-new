@@ -1,5 +1,6 @@
 'use client';
 
+import { MotionConfig } from 'motion/react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   SIGNAL_ZERO_STAGES,
@@ -46,50 +47,52 @@ export function SignalZeroHud({
   };
 
   return (
-    <TooltipProvider delayDuration={150}>
-      <div
-        data-signal-zero-hud="true"
-        className="pointer-events-none fixed inset-0 z-20 overflow-hidden select-none"
-      >
-        <HudTopBar
-          telemetry={telemetry}
-          audioEnabled={audioEnabled}
-          onToggleAudio={onToggleAudio}
-          onJumpToStage={onJumpToStage}
-        />
+    <MotionConfig reducedMotion="user">
+      <TooltipProvider delayDuration={150}>
+        <div
+          data-signal-zero-hud="true"
+          className="pointer-events-none fixed inset-0 z-20 overflow-hidden"
+        >
+          <HudTopBar
+            telemetry={telemetry}
+            audioEnabled={audioEnabled}
+            onToggleAudio={onToggleAudio}
+            onJumpToStage={onJumpToStage}
+          />
 
-        <StageTitleOverlay
-          stageIndex={telemetry.stageIndex}
-          progress={telemetry.progress}
-          meltRatio={telemetry.meltRatio}
-          selectedProjectId={telemetry.selectedProjectId}
-          onJumpToProgress={handleJumpToProgress}
-        />
+          <StageTitleOverlay
+            stageIndex={telemetry.stageIndex}
+            progress={telemetry.progress}
+            meltRatio={telemetry.meltRatio}
+            selectedProjectId={telemetry.selectedProjectId}
+            onJumpToProgress={handleJumpToProgress}
+          />
 
-        <CitadelMarkers
-          telemetry={telemetry}
-          onSelectProject={onSelectProject}
-        />
+          <CitadelMarkers
+            telemetry={telemetry}
+            onSelectProject={onSelectProject}
+          />
 
-        <CommandDock
-          stageIndex={telemetry.stageIndex}
-          hidden={telemetry.selectedProjectId !== null}
-          onJumpToStage={onJumpToStage}
-        />
+          <CommandDock
+            stageIndex={telemetry.stageIndex}
+            hidden={telemetry.selectedProjectId !== null}
+            onJumpToStage={onJumpToStage}
+          />
 
-        <ProjectDrawer
-          selectedProjectId={telemetry.selectedProjectId}
-          onSelectProject={onSelectProject}
-        />
+          <ProjectDrawer
+            selectedProjectId={telemetry.selectedProjectId}
+            onSelectProject={onSelectProject}
+          />
 
-        <ReticleCursor cursorMode={telemetry.cursorMode} />
+          <ReticleCursor cursorMode={telemetry.cursorMode} />
 
-        <LoaderOverlay
-          assetsReady={telemetry.assetsReady}
-          loadProgress={telemetry.loadProgress}
-        />
-      </div>
-    </TooltipProvider>
+          <LoaderOverlay
+            assetsReady={telemetry.assetsReady}
+            loadProgress={telemetry.loadProgress}
+          />
+        </div>
+      </TooltipProvider>
+    </MotionConfig>
   );
 }
 

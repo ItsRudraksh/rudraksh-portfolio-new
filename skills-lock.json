@@ -1,0 +1,101 @@
+{
+  "skills": {
+    "better-typography": {
+      "commit": "f8457b0f6c786ae1342d20ecd85ef8e332d652a2",
+      "computedHash": "e8ef58f4e0cefdd8861cda30d3b1fc69907ee6144a00be398843b76a0962d17e",
+      "installMode": "copy",
+      "skillPath": "skills/better-typography/SKILL.md",
+      "source": "jakubkrehel/skills",
+      "sourceType": "github"
+    },
+    "blender-asset-qa": {
+      "commit": "ab56338e2c785a959d99fbaf31424e3dbae301fd",
+      "computedHash": "5b7077643d572f013ec40305ea7267167ecae6df4f5ffa69f235a37417ab9766",
+      "installMode": "copy",
+      "skillPath": "skills/blender-asset-qa/SKILL.md",
+      "source": "EL4CTEO/blender-skills",
+      "sourceType": "github"
+    },
+    "blender-core": {
+      "commit": "ab56338e2c785a959d99fbaf31424e3dbae301fd",
+      "computedHash": "09719f0e2e18bd28b99e6a29a6c1a091fd26c474a1957d62c1468af0bb575ca5",
+      "installMode": "copy",
+      "skillPath": "skills/blender-core/SKILL.md",
+      "source": "EL4CTEO/blender-skills",
+      "sourceType": "github"
+    },
+    "blender-export-pipelines": {
+      "commit": "ab56338e2c785a959d99fbaf31424e3dbae301fd",
+      "computedHash": "bc8ac655c1d3f117ce178814eb8fa5c3d1ad957176f4ddfa93a90cafe600cad2",
+      "installMode": "copy",
+      "skillPath": "skills/blender-export-pipelines/SKILL.md",
+      "source": "EL4CTEO/blender-skills",
+      "sourceType": "github"
+    },
+    "blender-geometry-nodes": {
+      "commit": "ab56338e2c785a959d99fbaf31424e3dbae301fd",
+      "computedHash": "6e7720abdab6d6bc70860452e7d575e26cf9f54de954b164d2c05f9ec254e2fb",
+      "installMode": "copy",
+      "skillPath": "skills/blender-geometry-nodes/SKILL.md",
+      "source": "EL4CTEO/blender-skills",
+      "sourceType": "github"
+    },
+    "blender-pbr-materials": {
+      "commit": "ab56338e2c785a959d99fbaf31424e3dbae301fd",
+      "computedHash": "332b143d1fe563241bdbab0f8f8cb2cf06e5a941d336925d7e50640ffffea3ed",
+      "installMode": "copy",
+      "skillPath": "skills/blender-pbr-materials/SKILL.md",
+      "source": "EL4CTEO/blender-skills",
+      "sourceType": "github"
+    },
+    "blender-texture-baking": {
+      "commit": "ab56338e2c785a959d99fbaf31424e3dbae301fd",
+      "computedHash": "4d153cc538ab6456748f27d578e280ba6298c2bbd48fdb3ff16836bb7da608c1",
+      "installMode": "copy",
+      "skillPath": "skills/blender-texture-baking/SKILL.md",
+      "source": "EL4CTEO/blender-skills",
+      "sourceType": "github"
+    },
+    "playwright-cli": {
+      "commit": "d959ce0253a77c2d3762a7d723991c27b42911b4",
+      "computedHash": "96f6387ae279535deef88f8cb397c60b5bc4a3902c7f987e1b44920f746cd277",
+      "installMode": "copy",
+      "skillPath": "skills/playwright-cli/SKILL.md",
+      "source": "microsoft/playwright-cli",
+      "sourceType": "github"
+    },
+    "threejs-performance": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "edc078cf2cb729eb4a808ee3c202f4bdbda40a0beb6e34f2cf7b1f5003f11783",
+      "installMode": "copy",
+      "skillPath": "skills/threejs-performance/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-postprocessing": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "d64cfe3bd54fe32a7267aa833bdfb320504747576ddc96500e44767792720e86",
+      "installMode": "copy",
+      "skillPath": "skills/threejs-postprocessing/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "threejs-shaders": {
+      "commit": "0e181866f095b5f06d005133876e926515390d95",
+      "computedHash": "4ba49c86b4233fb1fb4321509fd7baefaf05fa139c6ce6090a8ef5096616f38d",
+      "installMode": "copy",
+      "skillPath": "skills/threejs-shaders/SKILL.md",
+      "source": "CloudAI-X/threejs-skills",
+      "sourceType": "github"
+    },
+    "viewport-audit": {
+      "commit": "f8457b0f6c786ae1342d20ecd85ef8e332d652a2",
+      "computedHash": "1a831b88c03ca334217cd80a4ecae3f821087592b54c5e7ca2f0d8bab4795be5",
+      "installMode": "copy",
+      "skillPath": "skills/viewport-audit/SKILL.md",
+      "source": "jakubkrehel/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

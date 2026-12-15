@@ -1,7 +1,6 @@
 ---
 name: threejs-postprocessing
 description: "Three.js post-processing: composer pass chains, built-in renderer effects, and the WebGPU/TSL node pipeline — bloom, depth of field, ambient occlusion, custom screen effects. Use when adding visual effects, color grading, blur, glow, or screen-space shaders, on WebGL or with WebGPU and TSL."
-disable-slash-command: false
 ---
 
 # Three.js Post-Processing

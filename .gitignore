@@ -27,8 +27,6 @@ htmlcov/
 *.blend@
 
 # Playwright QA Artifacts (16+ MB screenshots & reports)
-app/qa-artifacts/
-qa-artifacts/
 playwright-report/
 test-results/
 

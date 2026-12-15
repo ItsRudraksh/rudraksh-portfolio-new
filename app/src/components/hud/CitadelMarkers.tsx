@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { GlowingEffect } from '@/components/ui/glowing-effect';
 import type { EngineTelemetry } from '@/types/signalZero';
 import { cn } from '@/lib/utils';
 
@@ -11,6 +10,8 @@ export interface CitadelMarkersProps {
   onSelectProject: (projectId: string | null) => void;
 }
 
+const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1];
+
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 
@@ -18,6 +19,7 @@ export function CitadelMarkers({
   telemetry,
   onSelectProject,
 }: CitadelMarkersProps) {
+  const [focusedId, setFocusedId] = useState<string | null>(null);
   const [viewport, setViewport] = useState<{ width: number; height: number }>(
     () =>
       typeof window !== 'undefined'
@@ -41,10 +43,10 @@ export function CitadelMarkers({
     return null;
   }
 
-  const isMobile = viewport.width < 640;
-  const padX = Math.min(viewport.width / 2 - 12, isMobile ? 76 : 120);
-  const padTop = isMobile ? 116 : 86;
-  const padBottom = isMobile ? 92 : 108;
+  const isMobile = viewport.width < 768;
+  const padX = Math.min(viewport.width / 2 - 16, isMobile ? 28 : 120);
+  const padTop = isMobile ? 76 : 86;
+  const padBottom = isMobile ? 132 : 108;
   const maxY = Math.max(padTop + 20, viewport.height - padBottom);
 
   return (
@@ -62,7 +64,9 @@ export function CitadelMarkers({
               Math.max(padX, viewport.width - padX)
             );
             const clampedY = clamp(marker.y, padTop, maxY);
-            const isHovered = telemetry.hoveredProjectId === marker.id;
+            const isActive =
+              telemetry.hoveredProjectId === marker.id ||
+              focusedId === marker.id;
 
             return (
               <div
@@ -72,55 +76,75 @@ export function CitadelMarkers({
                   transform: `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -50%)`,
                 }}
               >
-                <motion.button
-                  type="button"
-                  data-landmark-id={marker.id}
-                  onClick={() => onSelectProject(marker.id)}
-                  aria-label={`Inspect ${marker.name} — ${marker.landmarkName}`}
-                  initial={{ opacity: 0, scale: 0.85 }}
-                  animate={{
-                    opacity: 1,
-                    scale: isHovered ? 1.06 : 1,
-                  }}
-                  exit={{ opacity: 0, scale: 0.85 }}
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.96 }}
-                  transition={{
-                    type: 'spring',
-                    stiffness: 420,
-                    damping: 30,
-                  }}
-                  className={cn(
-                    'pointer-events-auto group relative flex items-center gap-2 rounded-full px-2.5 py-1.5 sm:px-3.5 sm:py-2',
-                    'signal-glass-daylight text-[#F4F8F5] focus-visible:outline-2 focus-visible:outline-[#10E080]',
-                    isHovered &&
-                      'border-[#10E080]/75 shadow-[0_0_24px_rgba(16,224,128,0.35)]'
-                  )}
-                >
-                  <GlowingEffect
-                    spread={26}
-                    glow={true}
-                    disabled={false}
-                    proximity={48}
-                    inactiveZone={0.15}
-                    borderWidth={1.5}
-                  />
-                  <span
-                    className="relative z-10 h-2 w-2 shrink-0 rounded-full"
-                    style={{
-                      backgroundColor: marker.accentColor,
-                      boxShadow: `0 0 10px ${marker.accentColor}`,
+                {isMobile ? (
+                  <motion.button
+                    type="button"
+                    data-landmark-id={marker.id}
+                    onClick={() => onSelectProject(marker.id)}
+                    onFocus={() => setFocusedId(marker.id)}
+                    onBlur={() =>
+                      setFocusedId((prev) => (prev === marker.id ? null : prev))
+                    }
+                    aria-label={`Inspect ${marker.name} — ${marker.landmarkName}`}
+                    initial={{ opacity: 0, scale: 0.92 }}
+                    animate={{ opacity: 1, scale: isActive ? 1.08 : 1 }}
+                    exit={{ opacity: 0, scale: 0.92 }}
+                    transition={{ duration: 0.2, ease: EASE_OUT }}
+                    className="pointer-events-auto relative flex h-8 w-8 items-center justify-center rounded-full bg-transparent transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#10E080]"
+                  >
+                    <span
+                      className="h-3 w-3 rounded-full ring-2 ring-[#050a08]/55 transition-transform duration-150"
+                      style={{
+                        backgroundColor: marker.accentColor,
+                        boxShadow: `0 0 12px ${marker.accentColor}, 0 0 22px ${marker.accentColor}66`,
+                      }}
+                    />
+                    {isActive && (
+                      <span className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/20 bg-[#07120e]/88 px-2.5 py-1 font-sans text-[11px] font-medium text-[#F4F8F5] shadow-lg backdrop-blur-md">
+                        {marker.name}
+                      </span>
+                    )}
+                  </motion.button>
+                ) : (
+                  <motion.button
+                    type="button"
+                    data-landmark-id={marker.id}
+                    onClick={() => onSelectProject(marker.id)}
+                    onFocus={() => setFocusedId(marker.id)}
+                    onBlur={() =>
+                      setFocusedId((prev) => (prev === marker.id ? null : prev))
+                    }
+                    aria-label={`Inspect ${marker.name} — ${marker.landmarkName}`}
+                    initial={{ opacity: 0, scale: 0.94 }}
+                    animate={{
+                      opacity: 1,
+                      scale: isActive ? 1.04 : 1,
                     }}
-                  />
-                  <span className="relative z-10 flex flex-col items-start text-left leading-none">
-                    <span className="font-sans text-[11px] sm:text-xs font-medium tracking-tight text-[#F4F8F5] whitespace-nowrap">
-                      {marker.name}
+                    exit={{ opacity: 0, scale: 0.95 }}
+                    transition={{ duration: 0.2, ease: EASE_OUT }}
+                    className={cn(
+                      'citadel-marker-pill pointer-events-auto group relative flex items-center gap-2 rounded-full border border-white/15 bg-[#07120e]/78 px-3 py-1.5 text-[#F4F8F5] backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.28)] transition-[transform,border-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-[#10E080]',
+                      isActive &&
+                        'border-[#10E080]/70 shadow-[0_0_20px_rgba(16,224,128,0.28)]'
+                    )}
+                  >
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: marker.accentColor,
+                        boxShadow: `0 0 8px ${marker.accentColor}`,
+                      }}
+                    />
+                    <span className="flex flex-col items-start text-left leading-none">
+                      <span className="font-sans text-xs font-medium tracking-tight text-[#F4F8F5] whitespace-nowrap">
+                        {marker.name}
+                      </span>
+                      <span className="mt-0.5 font-mono text-[11px] tracking-[0.06em] text-[#B4C7BD] uppercase whitespace-nowrap">
+                        {marker.landmarkName}
+                      </span>
                     </span>
-                    <span className="hidden sm:inline mt-0.5 font-mono text-[9px] tracking-[0.12em] text-[#9AB0A4] uppercase whitespace-nowrap">
-                      {marker.landmarkName}
-                    </span>
-                  </span>
-                </motion.button>
+                  </motion.button>
+                )}
               </div>
             );
           })}

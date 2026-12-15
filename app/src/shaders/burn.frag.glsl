@@ -22,12 +22,14 @@ void main() {
   float charZone = smoothstep(0.0, 0.13, edge);
   vec3 charredCol = mix(vec3(0.012, 0.01, 0.01), bp.rgb, charZone);
 
-  // Incandescent #FF5A1F -> #FFE082 HDR ember frontier
+  // Incandescent #FF5A1F -> #FFE082 HDR ember frontier (> 2.0 for organic optical bloom)
   float flicker = 0.88 + 0.12 * sin(uTime * 9.5 + fbm * 18.0);
   float emberOuter = 1.0 - smoothstep(0.0, 0.095, edge);
   float emberInner = 1.0 - smoothstep(0.0, 0.028, edge);
-  vec3 emberCol = mix(vec3(1.0, 0.14, 0.02), vec3(1.0, 0.76, 0.26), emberInner);
+  vec3 emberOuterCol = vec3(1.0, 0.28, 0.04) * 2.3;
+  vec3 emberCoreCol = vec3(1.0, 0.88, 0.44) * 3.1;
+  vec3 emberCol = mix(emberOuterCol, emberCoreCol, emberInner);
 
-  vec3 finalCol = mix(charredCol, emberCol * 2.4 * flicker, emberOuter);
+  vec3 finalCol = mix(charredCol, emberCol * flicker, emberOuter);
   gl_FragColor = vec4(finalCol, bp.a);
 }

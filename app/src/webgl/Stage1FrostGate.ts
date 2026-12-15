@@ -43,12 +43,15 @@ export class Stage1FrostGate {
   private readonly frostMat: THREE.ShaderMaterial;
 
   private readonly innerScene = new THREE.Scene();
-  private readonly innerCam = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 40);
+  private readonly innerCam = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 40);
 
   private readonly monolithMat: THREE.ShaderMaterial;
   private readonly monolithRoot = new THREE.Group();
   private fallbackMonolithGroup: THREE.Group | null = null;
   private loadedMonolithClone: THREE.Group | null = null;
+  private readonly scratchBox = new THREE.Box3();
+  private readonly scratchCenter = new THREE.Vector3();
+  private readonly scratchSize = new THREE.Vector3();
 
   private readonly backdropMat: THREE.ShaderMaterial;
   private readonly dustGeo: THREE.BufferGeometry;
@@ -165,19 +168,24 @@ export class Stage1FrostGate {
     backdropQuad.renderOrder = -10;
     this.innerScene.add(backdropQuad);
 
-    // Monolith MatCap + Emerald Fresnel Rim material
+    // Monolith MatCap + HDR Emerald Fresnel Rim material
     this.monolithMat = new THREE.ShaderMaterial({
       toneMapped: false,
       uniforms: {
         tMatcap: { value: this.fallbackMatcapTex },
         uRimColor: { value: new THREE.Color('#10E080') },
-        uRimPower: { value: 2.6 },
-        uRimIntensity: { value: 1.55 },
+        uRimPower: { value: 2.35 },
+        uRimIntensity: { value: 2.1 },
         uTime: { value: 0 },
       },
       vertexShader: matcapRimVert,
       fragmentShader: matcapRimFrag,
     });
+
+    const innerHemi = new THREE.HemisphereLight(0x90f5d0, 0x030806, 0.35);
+    const innerRim = new THREE.DirectionalLight(0x10e080, 1.4);
+    innerRim.position.set(2.5, 2.0, -3.0);
+    this.innerScene.add(innerHemi, innerRim);
 
     this.buildFallbackMonolith();
     this.innerScene.add(this.monolithRoot);
@@ -203,7 +211,7 @@ export class Stage1FrostGate {
     const motes = new THREE.Points(this.dustGeo, this.dustMat);
     this.innerScene.add(motes);
 
-    this.innerCam.position.set(0, 0.15, 5.25);
+    this.innerCam.position.set(0, 0.14, 4.55);
     this.seedCpuGrid();
   }
 
@@ -294,6 +302,10 @@ export class Stage1FrostGate {
   }
 
   public attachAssets(vault: AssetVault): void {
+    if (vault.envMaps.warehouse) {
+      this.innerScene.environment = vault.envMaps.warehouse;
+      this.innerScene.environmentIntensity = 0.45;
+    }
     if (vault.textures.frost) {
       this.frostMat.uniforms.tFrost.value = vault.textures.frost;
     }
@@ -312,6 +324,20 @@ export class Stage1FrostGate {
           mesh.material = this.monolithMat;
         }
       });
+
+      // Normalize bounding height & center so upgraded CC0 marble bust frames heroically
+      clone.updateMatrixWorld(true);
+      this.scratchBox.setFromObject(clone);
+      this.scratchBox.getSize(this.scratchSize);
+      this.scratchBox.getCenter(this.scratchCenter);
+      const maxDim = Math.max(this.scratchSize.x, this.scratchSize.y, this.scratchSize.z, 0.001);
+      const normScale = 2.65 / maxDim;
+      clone.scale.multiplyScalar(normScale);
+      clone.position.set(
+        -this.scratchCenter.x * normScale,
+        -this.scratchCenter.y * normScale,
+        -this.scratchCenter.z * normScale
+      );
 
       if (this.fallbackMonolithGroup) {
         this.monolithRoot.remove(this.fallbackMonolithGroup);
@@ -412,14 +438,14 @@ export class Stage1FrostGate {
     this.monolithMat.uniforms.uTime.value = elapsed;
     this.backdropMat.uniforms.uTime.value = elapsed;
 
-    this.monolithRoot.position.y = 0.08 + Math.sin(elapsed * 1.15) * 0.07;
+    this.monolithRoot.position.y = -0.22 + Math.sin(elapsed * 1.15) * 0.06;
     this.monolithRoot.rotation.y = Math.sin(elapsed * 0.42) * 0.28 + pointerNdcX * 0.32;
     this.monolithRoot.rotation.x = Math.sin(elapsed * 0.6) * 0.05 - pointerNdcY * 0.16;
 
-    this.innerCam.position.z = 5.25 - localT * 2.15;
+    this.innerCam.position.z = 4.55 - localT * 1.85;
     this.innerCam.position.x = pointerNdcX * 0.18;
-    this.innerCam.position.y = 0.15 + pointerNdcY * 0.12;
-    this.innerCam.lookAt(0, 0.12, 0);
+    this.innerCam.position.y = 0.04 + pointerNdcY * 0.12;
+    this.innerCam.lookAt(0, 0.02, 0);
 
     renderer.setRenderTarget(this.sceneFBO);
     renderer.clear();

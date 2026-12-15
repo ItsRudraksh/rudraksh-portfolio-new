@@ -39,7 +39,7 @@ export function LoaderOverlay({ assetsReady, loadProgress }: LoaderOverlayProps)
       key="signal-zero-loader"
       initial={{ opacity: 1 }}
       animate={{ opacity: assetsReady ? 0 : 1 }}
-      transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
       onAnimationComplete={() => {
         if (assetsReady) setDismissed(true);
       }}
@@ -68,8 +68,8 @@ export function LoaderOverlay({ assetsReady, loadProgress }: LoaderOverlayProps)
       />
 
       <div className="relative z-10 flex w-full max-w-md flex-col items-center text-center">
-        <span className="mb-3 inline-flex items-center gap-2 rounded-full border border-[#10E080]/25 bg-[#10E080]/10 px-3 py-1 font-mono text-[10px] tracking-[0.26em] text-[#10E080] uppercase">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#10E080] animate-pulse" />
+        <span className="mb-3 inline-flex items-center gap-2 rounded-full border border-[#10E080]/25 bg-[#10E080]/10 px-3 py-1 font-mono text-[11px] tracking-[0.22em] text-[#10E080] uppercase">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#10E080] animate-pulse motion-reduce:animate-none" />
           OBS-EMR // WEBGL2
         </span>
 
@@ -77,7 +77,7 @@ export function LoaderOverlay({ assetsReady, loadProgress }: LoaderOverlayProps)
           SIGNAL // ZERO
         </h1>
 
-        <p className="mt-2 font-mono text-[10px] sm:text-xs tracking-[0.24em] text-[#9AB0A4] uppercase">
+        <p className="mt-2 font-mono text-[11px] sm:text-xs tracking-[0.2em] text-[#B4C7BD] uppercase">
           CALIBRATING OPTICAL INSTRUMENT
         </p>
 

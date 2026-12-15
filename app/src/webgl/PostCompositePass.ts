@@ -1,11 +1,21 @@
 import * as THREE from 'three';
+import {
+  BloomEffect,
+  EffectComposer,
+  EffectPass,
+  NoiseEffect,
+  RenderPass,
+  ToneMappingEffect,
+  ToneMappingMode,
+  VignetteEffect,
+} from 'postprocessing';
 import fullscreenVert from '../shaders/fullscreen.vert.glsl';
 import compositeFrag from '../shaders/composite.frag.glsl';
 
 /**
- * Single-pass final film composite pass.
- * Blends adjacent stage FBOs seamlessly, applies optional radial breach aberration,
- * vignette, 2.5% animated film grain, and final ACES Filmic + sRGB output encoding.
+ * Selective HDR post-processing composite pipeline powered by pmndrs/postprocessing.
+ * Blends adjacent stage FBOs in linear HDR space, applies radial breach aberration
+ * & exposure scaling, then runs mipmap HDR Bloom, Vignette, Film Grain, and ACES Filmic.
  */
 export class PostCompositePass {
   private readonly scene = new THREE.Scene();
@@ -13,20 +23,31 @@ export class PostCompositePass {
   private readonly quadGeo = new THREE.PlaneGeometry(2, 2);
   private readonly material: THREE.ShaderMaterial;
 
-  constructor(width: number, height: number, dpr: number) {
+  private readonly composer: EffectComposer;
+  private readonly renderPass: RenderPass;
+  private readonly effectPass: EffectPass;
+  private readonly bloomEffect: BloomEffect;
+  private readonly vignetteEffect: VignetteEffect;
+  private readonly noiseEffect: NoiseEffect;
+  private readonly toneMappingEffect: ToneMappingEffect;
+
+  constructor(
+    renderer: THREE.WebGLRenderer,
+    _width: number,
+    _height: number,
+    _dpr: number,
+    frameBufferType: THREE.TextureDataType = THREE.HalfFloatType
+  ) {
     this.material = new THREE.ShaderMaterial({
-      toneMapped: true,
+      toneMapped: false,
       depthTest: false,
       depthWrite: false,
       uniforms: {
         tStageA: { value: null },
         tStageB: { value: null },
         uBlend: { value: 0 },
-        uTime: { value: 0 },
-        uGrainIntensity: { value: 0.025 },
-        uVignetteStrength: { value: 0.34 },
         uWarpAberration: { value: 0 },
-        uResolution: { value: new THREE.Vector2(width * dpr, height * dpr) },
+        uExposure: { value: 1.08 },
       },
       vertexShader: fullscreenVert,
       fragmentShader: compositeFrag,
@@ -35,40 +56,75 @@ export class PostCompositePass {
     const quad = new THREE.Mesh(this.quadGeo, this.material);
     quad.frustumCulled = false;
     this.scene.add(quad);
+
+    this.composer = new EffectComposer(renderer, {
+      frameBufferType,
+      multisampling: 0,
+    });
+
+    this.bloomEffect = new BloomEffect({
+      mipmapBlur: true,
+      luminanceThreshold: 1.0,
+      luminanceSmoothing: 0.18,
+      intensity: 0.65,
+      radius: 0.78,
+    });
+    this.vignetteEffect = new VignetteEffect({
+      darkness: 0.36,
+      offset: 0.35,
+    });
+    this.noiseEffect = new NoiseEffect({
+      premultiply: true,
+    });
+    this.noiseEffect.blendMode.opacity.value = 0.032;
+    this.toneMappingEffect = new ToneMappingEffect({
+      mode: ToneMappingMode.ACES_FILMIC,
+    });
+
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.effectPass = new EffectPass(
+      this.camera,
+      this.bloomEffect,
+      this.vignetteEffect,
+      this.noiseEffect,
+      this.toneMappingEffect
+    );
+
+    this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.effectPass);
   }
 
   public precompile(renderer: THREE.WebGLRenderer): void {
     renderer.compile(this.scene, this.camera);
   }
 
-  public resize(width: number, height: number, dpr: number): void {
-    (this.material.uniforms.uResolution.value as THREE.Vector2).set(
-      Math.max(1, Math.floor(width * dpr)),
-      Math.max(1, Math.floor(height * dpr))
-    );
+  public resize(width: number, height: number, _dpr: number): void {
+    this.composer.setSize(Math.max(1, Math.floor(width)), Math.max(1, Math.floor(height)), false);
   }
 
   public render(
-    renderer: THREE.WebGLRenderer,
+    _renderer: THREE.WebGLRenderer,
     texA: THREE.Texture,
     texB: THREE.Texture,
     blend: number,
-    elapsed: number,
+    dt: number,
     vignetteStrength: number,
-    warpAberration: number
+    warpAberration: number,
+    exposure: number
   ): void {
     this.material.uniforms.tStageA.value = texA;
     this.material.uniforms.tStageB.value = texB;
     this.material.uniforms.uBlend.value = blend;
-    this.material.uniforms.uTime.value = elapsed;
-    this.material.uniforms.uVignetteStrength.value = vignetteStrength;
     this.material.uniforms.uWarpAberration.value = warpAberration;
+    this.material.uniforms.uExposure.value = exposure;
 
-    renderer.setRenderTarget(null);
-    renderer.render(this.scene, this.camera);
+    this.vignetteEffect.darkness = vignetteStrength;
+
+    this.composer.render(dt);
   }
 
   public dispose(): void {
+    this.composer.dispose();
     this.quadGeo.dispose();
     this.material.dispose();
   }

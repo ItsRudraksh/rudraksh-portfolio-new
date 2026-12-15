@@ -14,7 +14,9 @@ void main() {
 
   // Lagoon shallows around the Citadel island (radius ~5.6 -> 15.5)
   float lagoonMask = 1.0 - smoothstep(5.4, 15.5, dist);
-  vec3 waterBase = mix(uDeepColor, uShallowColor, lagoonMask);
+  vec3 shallowCol = mix(uShallowColor, vec3(0.42, 0.50, 0.38), uGoldenHour * 0.68);
+  vec3 deepCol = mix(uDeepColor, vec3(0.22, 0.23, 0.24), uGoldenHour * 0.72);
+  vec3 waterBase = mix(deepCol, shallowCol, lagoonMask);
 
   // Distance-attenuated multi-directional wave normals to eliminate far-horizon striping
   float detailFade = 1.0 - smoothstep(9.0, 32.0, dist);
@@ -28,27 +30,34 @@ void main() {
   vec3 N = normalize(vec3(-dx, 1.0, -dz));
 
   vec3 V = normalize(cameraPosition - vWorldPos);
-  vec3 sunDir = normalize(vec3(0.55, 0.78, 0.45));
+  vec3 sunDir = normalize(mix(
+    normalize(vec3(0.55, 0.78, 0.45)),
+    normalize(vec3(0.86, 0.42, -0.24)),
+    uGoldenHour
+  ));
   vec3 H = normalize(sunDir + V);
-  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
-  float sunSpec = pow(max(dot(N, H), 0.0), 72.0) * (0.25 + 0.75 * detailFade);
+  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  float specPower = mix(72.0, 34.0, uGoldenHour);
+  float sunSpec = pow(max(dot(N, H), 0.0), specPower) * (0.3 + 0.7 * detailFade);
 
   // Subtle sunlit caustic shimmer in shallow lagoon
   float caustic = smoothstep(0.2, 0.95, sin(p1) * cos(p2) * 0.5 + 0.5) * lagoonMask * detailFade;
-  waterBase += vec3(0.06, 0.22, 0.20) * caustic * 0.32;
+  vec3 causticTint = mix(vec3(0.06, 0.22, 0.20), vec3(0.32, 0.24, 0.10), uGoldenHour);
+  waterBase += causticTint * caustic * 0.34;
 
   // Soft shoreline foam halo around island edge
   float shoreWave = sin(dist * 7.5 - uTime * 2.2) * 0.5 + 0.5;
   float foamRing = smoothstep(6.35, 5.65, dist) * smoothstep(4.9, 5.5, dist);
   float foam = foamRing * (0.4 + 0.6 * shoreWave);
 
-  vec3 col = mix(waterBase, uSkyColor * 0.94, fresnel * 0.46);
-  vec3 sunTint = mix(vec3(1.0, 0.97, 0.90), vec3(1.0, 0.85, 0.62), uGoldenHour);
-  col += sunTint * sunSpec * 0.75;
-  col = mix(col, vec3(0.88, 0.96, 0.96), foam * 0.5);
+  vec3 col = mix(waterBase, uSkyColor * mix(0.94, 1.04, uGoldenHour), fresnel * mix(0.46, 0.72, uGoldenHour));
+  vec3 sunTint = mix(vec3(1.0, 0.97, 0.90), vec3(1.15, 0.62, 0.24) * 1.45, uGoldenHour);
+  col += sunTint * sunSpec * mix(0.75, 1.15, uGoldenHour);
+  vec3 foamTint = mix(vec3(0.88, 0.96, 0.96), vec3(0.98, 0.86, 0.70), uGoldenHour);
+  col = mix(col, foamTint, foam * 0.5);
 
-  // Seamless atmospheric horizon fade
-  float horizonFog = smoothstep(22.0, 64.0, dist);
+  // Seamless atmospheric horizon fade (pulls closer in Stage 6 golden hour)
+  float horizonFog = smoothstep(mix(22.0, 14.0, uGoldenHour), mix(64.0, 42.0, uGoldenHour), dist);
   col = mix(col, uSkyColor, horizonFog);
 
   gl_FragColor = vec4(col, 1.0);
