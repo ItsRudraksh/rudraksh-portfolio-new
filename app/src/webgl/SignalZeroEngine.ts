@@ -2,11 +2,14 @@ import * as THREE from 'three';
 import { AdaptiveQuality } from '../core/AdaptiveQuality';
 import { AudioEngine } from '../core/AudioEngine';
 import { VirtualScroll } from '../core/VirtualScroll';
-import { STAGE_BOUNDARIES } from '../timeline/masterTimeline';
+import { STAGE_BOUNDARIES, type HandPoseId } from '../timeline/masterTimeline';
 import {
   SIGNAL_ZERO_STAGES,
   type CursorMode,
+  type EngineBenchmarkResult,
   type EngineTelemetry,
+  type GpuDiagnosticsSnapshot,
+  type ScreenNdcRect,
   type SignalZeroEngineAPI,
   type SkyMode,
 } from '../types/signalZero';
@@ -20,6 +23,7 @@ import { Stage2CrimsonGlass } from './Stage2CrimsonGlass';
 import { Stage3BlueprintBurn } from './Stage3BlueprintBurn';
 import { Stage4PortalBreach } from './Stage4PortalBreach';
 import { Stage5CitadelWorld } from './Stage5CitadelWorld';
+import { Stage6Finale } from './Stage6Finale';
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -43,6 +47,47 @@ const PLAYABLE_AUDIO_SHRINES = new Set([
   'kinema',
   'signal_zero',
 ]);
+
+const DEEP_LINK_PROJECTS = new Set([
+  'vinyldeck',
+  'cadence',
+  'sketchsql',
+  'kinema',
+  'voxa',
+  'signal_zero',
+]);
+
+const POSE_OVERRIDE_MAP: Record<string, HandPoseId | null> = {
+  press: 'GLASS_PRESS',
+  glass_press: 'GLASS_PRESS',
+  clench: 'CLENCH_FIST',
+  clench_fist: 'CLENCH_FIST',
+  fist: 'CLENCH_FIST',
+  reach: 'REACHING',
+  reaching: 'REACHING',
+  middle: 'MIDDLE_FINGER',
+  middle_finger: 'MIDDLE_FINGER',
+  sign: 'SIGN_INDEX',
+  sign_index: 'SIGN_INDEX',
+  auto: null,
+  reset: null,
+};
+
+function triggerHaptic(pattern: number | number[]): void {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // Ignore blocked or unsupported vibration API
+  }
+}
+
+function dismissLoaderSplash(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('signalzero:dismiss-loader'));
+  }
+}
 
 const CADENCE_KEYBOARD_MAP: Record<string, number> = {
   '1': 0, q: 0, a: 0, z: 0,
@@ -111,6 +156,7 @@ export function createSignalZeroEngine(
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = isTier1;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.info.autoReset = false;
 
   // Detect float render target support cleanly on WebGL2
   const gl = renderer.getContext();
@@ -153,6 +199,7 @@ export function createSignalZeroEngine(
   const stage3 = new Stage3BlueprintBurn(renderer, adaptiveQuality.tier, xrayUniforms);
   const stage4 = new Stage4PortalBreach(xrayUniforms);
   const stage5 = new Stage5CitadelWorld(adaptiveQuality.tier, xrayUniforms, audio);
+  const stage6 = new Stage6Finale(xrayUniforms, audio);
   const compositePass = new PostCompositePass(renderer, width, height, initialDpr, rtType);
 
   // Tier 1 non-Euclidean stencil portal composite pass (samples stageFboB inside stencil == 1)
@@ -222,9 +269,35 @@ export function createSignalZeroEngine(
 
   let shiftHeld = false;
   let rightMouseHeld = false;
+  let xrayLocked = false;
   let xrayLensRadius = 0;
   let xrayLensNdcX = 0;
   let xrayLensNdcY = 0;
+
+  let handPoseOverride: HandPoseId | null = null;
+  let prevScrollT = 0;
+  let hasPrevScrollT = false;
+  let skipNextBreachCheck = false;
+  let lastBreachMs = 0;
+  let deepLinkResolved = false;
+  let lastSyncedShrineHash = '';
+
+  // Pre-allocated 60-sample frame-time ring buffer & GPU render counters
+  const frameTimeRing = new Float32Array(60);
+  let frameTimeWriteIdx = 0;
+  let frameTimeCount = 0;
+  let lastDrawCalls = 0;
+  let lastTriangles = 0;
+
+  // Live 4.0s 360-degree Citadel orbit benchmark state
+  let benchmarkActive = false;
+  let benchmarkStartMs = 0;
+  let benchmarkFrames = 0;
+  let benchmarkSumCalls = 0;
+  let benchmarkSumTriangles = 0;
+  const benchmarkFrameTimes: number[] = [];
+  let benchmarkResolve: ((res: EngineBenchmarkResult) => void) | null = null;
+  let benchmarkPromise: Promise<EngineBenchmarkResult> | null = null;
 
   const schedule: RenderSchedule = { stageA: 0, stageB: 0, blend: 0 };
 
@@ -243,6 +316,11 @@ export function createSignalZeroEngine(
     skyMode: 'twilight',
     cursorMode: 'wipe_frost',
     xrayActive: false,
+    xrayLocked: false,
+    activeHandPose: 'GLASS_PRESS',
+    handPoseOverride: null,
+    stage6SignProgress: 0,
+    stage6SignComplete: false,
     audioEnabled: false,
     metaShrineActive: false,
     vinyldeckFlipped: false,
@@ -266,6 +344,10 @@ export function createSignalZeroEngine(
   let lastEmittedSky: SkyMode = 'twilight';
   let lastEmittedCursor: CursorMode | null = null;
   let lastEmittedXray = false;
+  let lastEmittedXrayLocked = false;
+  let lastEmittedActivePose = 'GLASS_PRESS';
+  let lastEmittedPoseOverride: string | null = null;
+  let lastEmittedSignComplete = false;
   let lastEmittedAudio = false;
   let lastEmittedMetaShrine = false;
   let lastEmittedVinylFlipped = false;
@@ -294,6 +376,10 @@ export function createSignalZeroEngine(
       telemetry.skyMode !== lastEmittedSky ||
       telemetry.cursorMode !== lastEmittedCursor ||
       Boolean(telemetry.xrayActive) !== lastEmittedXray ||
+      Boolean(telemetry.xrayLocked) !== lastEmittedXrayLocked ||
+      (telemetry.activeHandPose ?? 'GLASS_PRESS') !== lastEmittedActivePose ||
+      (telemetry.handPoseOverride ?? null) !== lastEmittedPoseOverride ||
+      Boolean(telemetry.stage6SignComplete) !== lastEmittedSignComplete ||
       telemetry.audioEnabled !== lastEmittedAudio ||
       telemetry.metaShrineActive !== lastEmittedMetaShrine ||
       telemetry.vinyldeckFlipped !== lastEmittedVinylFlipped ||
@@ -315,6 +401,10 @@ export function createSignalZeroEngine(
     lastEmittedSky = telemetry.skyMode;
     lastEmittedCursor = telemetry.cursorMode;
     lastEmittedXray = Boolean(telemetry.xrayActive);
+    lastEmittedXrayLocked = Boolean(telemetry.xrayLocked);
+    lastEmittedActivePose = telemetry.activeHandPose ?? 'GLASS_PRESS';
+    lastEmittedPoseOverride = telemetry.handPoseOverride ?? null;
+    lastEmittedSignComplete = Boolean(telemetry.stage6SignComplete);
     lastEmittedAudio = telemetry.audioEnabled;
     lastEmittedMetaShrine = telemetry.metaShrineActive;
     lastEmittedVinylFlipped = telemetry.vinyldeckFlipped;
@@ -342,6 +432,26 @@ export function createSignalZeroEngine(
     telemetry.voxaSpeaking = stage5.voxaSpeaking;
   };
 
+  const syncStage6TelemetryFlags = () => {
+    telemetry.stage6SignProgress = stage6.signProgress;
+    telemetry.stage6SignComplete = stage6.signComplete;
+  };
+
+  const syncUrlHash = () => {
+    if (!deepLinkResolved || typeof window === 'undefined') return;
+    const derivedHash = stage5.spireOpen ? 'spire' : stage5.selectedProjectId ?? '';
+    if (derivedHash === lastSyncedShrineHash) return;
+    lastSyncedShrineHash = derivedHash;
+    try {
+      const nextUrl = derivedHash
+        ? `#${derivedHash}`
+        : `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, '', nextUrl);
+    } catch {
+      // Ignore restricted history API in sandboxed environments
+    }
+  };
+
   const applyResize = (nextW: number, nextH: number, nextDpr: number) => {
     currWidth = Math.max(1, Math.floor(nextW));
     currHeight = Math.max(1, Math.floor(nextH));
@@ -362,6 +472,7 @@ export function createSignalZeroEngine(
     stage3.resize(currWidth, currHeight, nextDpr);
     stage4.resize(currWidth, currHeight);
     stage5.resize(currWidth, currHeight);
+    stage6.resize(currWidth, currHeight);
     compositePass.resize(currWidth, currHeight, nextDpr);
   };
 
@@ -383,19 +494,52 @@ export function createSignalZeroEngine(
       stage3.attachAssets(vault);
       stage4.attachAssets(vault);
       stage5.attachAssets(vault);
+      stage6.attachAssets(vault);
 
       stage1.precompile(renderer);
       stage2.precompile(renderer);
       stage3.precompile(renderer);
       stage4.precompile(renderer);
       stage5.precompile(renderer);
+      stage6.precompile(renderer);
       if (isTier1) {
         renderer.compile(portalCompositeScene, portalCompositeCam);
       }
       compositePass.precompile(renderer);
 
+      const rawHash =
+        typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '').toLowerCase() : '';
+      if (rawHash === 'finale') {
+        dismissLoaderSplash();
+        api.jumpToProgress(0.96, true);
+        lastSyncedShrineHash = '';
+        deepLinkResolved = true;
+      } else if (rawHash === 'spire') {
+        dismissLoaderSplash();
+        api.jumpToProgress(0.78, true);
+        stage5.prepareSpireDescent();
+        stage5.setSpireOpen(true);
+        lastSyncedShrineHash = 'spire';
+        deepLinkResolved = true;
+      } else if (DEEP_LINK_PROJECTS.has(rawHash)) {
+        dismissLoaderSplash();
+        api.jumpToProgress(0.78, true);
+        if (rawHash === 'signal_zero') {
+          stage5.dismissMetaShrine(true);
+        } else {
+          stage5.selectProject(rawHash);
+        }
+        lastSyncedShrineHash = rawHash;
+        deepLinkResolved = true;
+      } else {
+        lastSyncedShrineHash = '';
+        deepLinkResolved = true;
+      }
+
       telemetry.assetsReady = true;
       telemetry.loadProgress = 100;
+      syncStage5TelemetryFlags();
+      syncStage6TelemetryFlags();
       emitTelemetry(true);
     });
 
@@ -560,9 +704,11 @@ export function createSignalZeroEngine(
 
       const picked = stage5.pickTargetAt(pointerNdcX, pointerNdcY);
       if (picked?.type === 'spire') {
+        triggerHaptic([8]);
         api.setSpireOpen(!stage5.spireOpen);
         audio.playClickChime();
       } else if (picked?.type === 'project') {
+        triggerHaptic([8]);
         if (stage5.selectedProjectId === picked.id) {
           if (picked.id === 'cadence') {
             api.triggerCadenceKey();
@@ -736,6 +882,17 @@ export function createSignalZeroEngine(
           pointerNdcY,
           t >= CITADEL_START
         );
+        if (t >= 0.85) {
+          stage6.render(
+            renderer,
+            target,
+            t,
+            elapsed,
+            dt,
+            stage5.spireOpen || stage5.selectedProjectId !== null || stage5.metaShrineActive,
+            handPoseOverride
+          );
+        }
         break;
     }
   };
@@ -756,16 +913,50 @@ export function createSignalZeroEngine(
     }
   };
 
+  const finalizeBenchmark = (durationMs: number) => {
+    benchmarkActive = false;
+    stage5.setBenchmarkOrbit(false, 0);
+    const frames = Math.max(1, benchmarkFrames);
+    const avgFps = Math.round((frames * 1000) / Math.max(durationMs, 1));
+    benchmarkFrameTimes.sort((a, b) => b - a);
+    const tailCount = Math.max(1, Math.ceil(frames * 0.01));
+    let worstSum = 0;
+    for (let i = 0; i < tailCount; i++) {
+      worstSum += benchmarkFrameTimes[i] ?? 16.67;
+    }
+    const worstMeanMs = Math.max(1, worstSum / tailCount);
+    const onePercentLowFps = Math.round(1000 / worstMeanMs);
+    const result: EngineBenchmarkResult = {
+      durationMs: Math.round(durationMs),
+      frames,
+      avgFps,
+      onePercentLowFps: Math.min(avgFps, onePercentLowFps),
+      avgDrawCalls: Math.round(benchmarkSumCalls / frames),
+      avgTriangles: Math.round(benchmarkSumTriangles / frames),
+      tier: adaptiveQuality.getTier(),
+      dpr: adaptiveQuality.getDpr(),
+    };
+    const resolve = benchmarkResolve;
+    benchmarkResolve = null;
+    benchmarkPromise = null;
+    resolve?.(result);
+  };
+
   const tick = (nowMs: number) => {
     if (disposed) return;
     rafId = requestAnimationFrame(tick);
     frameCounter++;
+    renderer.info.reset();
 
     const rawDt = (nowMs - lastTimeMs) / 1000;
     lastTimeMs = nowMs;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
     lastFrameDt = dt;
     elapsed += dt;
+
+    frameTimeRing[frameTimeWriteIdx] = dt * 1000;
+    frameTimeWriteIdx = (frameTimeWriteIdx + 1) % 60;
+    if (frameTimeCount < 60) frameTimeCount++;
 
     if (adaptiveQuality.sample(dt, renderer)) {
       applyResize(currWidth, currHeight, adaptiveQuality.getDpr());
@@ -774,6 +965,39 @@ export function createSignalZeroEngine(
     virtualScroll.update(dt);
     const t = virtualScroll.current;
     const vel = virtualScroll.velocity;
+
+    if (t < 0.86) {
+      stage6.syncScrollThreshold(t);
+    }
+
+    // Detect stage breach crossings (skip frame 0 and instant jumpToProgress) with 350ms cooldown
+    if (!hasPrevScrollT) {
+      prevScrollT = t;
+      hasPrevScrollT = true;
+    } else if (skipNextBreachCheck) {
+      prevScrollT = t;
+      skipNextBreachCheck = false;
+    } else {
+      let breached = false;
+      for (let i = 0; i < STAGE_BOUNDARIES.length; i++) {
+        const b = STAGE_BOUNDARIES[i];
+        if ((prevScrollT < b && t >= b) || (prevScrollT > b && t <= b)) {
+          breached = true;
+          break;
+        }
+      }
+      if (breached && nowMs - lastBreachMs >= 350) {
+        lastBreachMs = nowMs;
+        audio.playStageBreach();
+        triggerHaptic([18, 24, 10]);
+      }
+      prevScrollT = t;
+    }
+
+    if (benchmarkActive) {
+      const benchT = Math.min(1, (nowMs - benchmarkStartMs) / 4000);
+      stage5.setBenchmarkOrbit(true, benchT * Math.PI * 2);
+    }
 
     const pointerActive = pointerMoved || pointerDown || nowMs - lastPointerEventMs < 60;
     resolveRenderSchedule(t, schedule);
@@ -800,15 +1024,17 @@ export function createSignalZeroEngine(
     // Update Liquid-Reveal Cyborg X-Ray lens uniforms before rendering stages
     const canHoverXray = primaryStage === 0 ? stage1.meltRatio > 0.32 || t > 0.08 : primaryStage <= 3;
     const handHovered =
-      isTier1 && !shiftHeld && !rightMouseHeld && canHoverXray
+      isTier1 && !shiftHeld && !rightMouseHeld && !xrayLocked && canHoverXray
         ? raycastActiveHand(primaryStage)
         : false;
-    const wantsXray = isTier1 && (shiftHeld || rightMouseHeld || handHovered);
-    const targetLensR = wantsXray ? 0.22 : 0.0;
+    const wantsNormalXray = isTier1 && (shiftHeld || rightMouseHeld || handHovered);
+    const targetLensR = xrayLocked ? 2.8 : wantsNormalXray ? 0.22 : 0.0;
+    const targetLensX = xrayLocked ? 0 : pointerNdcX;
+    const targetLensY = xrayLocked ? 0 : pointerNdcY;
     xrayLensRadius += (targetLensR - xrayLensRadius) * (1 - Math.exp(-11.0 * dt));
     const lensTrackFactor = 1 - Math.exp(-20.0 * dt);
-    xrayLensNdcX += (pointerNdcX - xrayLensNdcX) * lensTrackFactor;
-    xrayLensNdcY += (pointerNdcY - xrayLensNdcY) * lensTrackFactor;
+    xrayLensNdcX += (targetLensX - xrayLensNdcX) * lensTrackFactor;
+    xrayLensNdcY += (targetLensY - xrayLensNdcY) * lensTrackFactor;
 
     (xrayUniforms.uLensNdc.value as THREE.Vector2).set(xrayLensNdcX, xrayLensNdcY);
     xrayUniforms.uLensRadius.value = xrayLensRadius;
@@ -871,6 +1097,20 @@ export function createSignalZeroEngine(
       Math.min(1, opticalPulse + glitchNorm * 0.85)
     );
 
+    lastDrawCalls = renderer.info.render.calls;
+    lastTriangles = renderer.info.render.triangles;
+
+    if (benchmarkActive) {
+      benchmarkFrames++;
+      benchmarkFrameTimes.push(dt * 1000);
+      benchmarkSumCalls += lastDrawCalls;
+      benchmarkSumTriangles += lastTriangles;
+      const benchElapsed = nowMs - benchmarkStartMs;
+      if (benchElapsed >= 4000) {
+        finalizeBenchmark(benchElapsed);
+      }
+    }
+
     const stageIdx = computeStageIndex(t);
     const hoveredId = stageIdx >= 4 ? stage5.hoveredProjectId : null;
     const hoveredSpire = stageIdx >= 4 && stage5.hoveredSpire;
@@ -878,6 +1118,14 @@ export function createSignalZeroEngine(
       stageIdx >= 4 && (hoveredId || hoveredSpire)
         ? 'inspect_building'
         : SIGNAL_ZERO_STAGES[stageIdx].defaultCursor;
+
+    let livePose = 'GLASS_PRESS';
+    if (primaryStage === 0) livePose = stage1.getActivePoseName();
+    else if (primaryStage === 1) livePose = stage2.getActivePoseName();
+    else if (primaryStage === 2) livePose = stage3.getActivePoseName();
+    else if (primaryStage === 3) livePose = stage4.getActivePoseName();
+    else if (t >= 0.892 && stage6.isHandActive()) livePose = stage6.activePoseName;
+    else livePose = stage5.getActivePoseName();
 
     telemetry.progress = t;
     telemetry.targetProgress = virtualScroll.target;
@@ -888,10 +1136,15 @@ export function createSignalZeroEngine(
     telemetry.dpr = adaptiveQuality.getDpr();
     telemetry.hoveredProjectId = hoveredId;
     telemetry.cursorMode = cursorMode;
-    telemetry.xrayActive = xrayLensRadius > 0.015;
+    telemetry.xrayLocked = xrayLocked;
+    telemetry.xrayActive = xrayLocked || xrayLensRadius > 0.015;
+    telemetry.activeHandPose = livePose;
+    telemetry.handPoseOverride = handPoseOverride;
     syncStage5TelemetryFlags();
+    syncStage6TelemetryFlags();
+    syncUrlHash();
 
-    audio.update(t, vel, pointerSpeed, stage3.currentBurnProgress);
+    audio.update(t, vel, pointerSpeed, stage3.currentBurnProgress, dt);
     emitTelemetry();
 
     prevPointerUvX = pointerUvX;
@@ -902,8 +1155,11 @@ export function createSignalZeroEngine(
 
   const api: SignalZeroEngineAPI = {
     jumpToProgress: (progress: number, instant = false) => {
+      dismissLoaderSplash();
       virtualScroll.jumpTo(progress, instant);
       if (instant) {
+        skipNextBreachCheck = true;
+        prevScrollT = virtualScroll.current;
         stage5.snapCameraNextFrame();
         telemetry.progress = virtualScroll.current;
         telemetry.targetProgress = virtualScroll.target;
@@ -912,6 +1168,7 @@ export function createSignalZeroEngine(
       }
     },
     jumpToStage: (stageIndex: number, instant = false) => {
+      dismissLoaderSplash();
       const clampedIdx = Math.max(0, Math.min(SIGNAL_ZERO_STAGES.length - 1, stageIndex));
       const targetProgress = SIGNAL_ZERO_STAGES[clampedIdx].anchorProgress;
       api.jumpToProgress(targetProgress, instant);
@@ -920,20 +1177,24 @@ export function createSignalZeroEngine(
       unlockAudioFromShrineIfAllowed(projectId);
       stage5.selectProject(projectId);
       syncStage5TelemetryFlags();
+      syncUrlHash();
       emitTelemetry(true);
     },
     setSpireOpen: (open: boolean) => {
       stage5.setSpireOpen(open);
       syncStage5TelemetryFlags();
+      syncUrlHash();
       emitTelemetry(true);
     },
     openWorkAndResume: () => {
+      dismissLoaderSplash();
       if (virtualScroll.current < CITADEL_START) {
         virtualScroll.jumpTo(0.78, false);
         stage5.prepareSpireDescent();
       }
       stage5.setSpireOpen(true);
       syncStage5TelemetryFlags();
+      syncUrlHash();
       emitTelemetry(true);
     },
     setSkyMode: (mode: SkyMode | null) => {
@@ -949,6 +1210,7 @@ export function createSignalZeroEngine(
       audio.playToyFeedback(projectId);
     },
     triggerCadenceKey: (keyIndex?: number) => {
+      triggerHaptic([4]);
       unlockAudioFromShrineIfAllowed('cadence');
       stage5.triggerCadenceKey(keyIndex, false);
     },
@@ -981,7 +1243,91 @@ export function createSignalZeroEngine(
     dismissMetaShrine: (openArchitectureInspector = false) => {
       stage5.dismissMetaShrine(openArchitectureInspector);
       syncStage5TelemetryFlags();
+      syncUrlHash();
       emitTelemetry(true);
+    },
+    replayFinaleSign: () => {
+      stage6.replaySign();
+      syncStage6TelemetryFlags();
+      emitTelemetry(true);
+    },
+    setFinaleSignoffRect: (rect: ScreenNdcRect | null) => {
+      stage6.setSignoffRect(rect);
+    },
+    toggleXray: (force?: boolean) => {
+      xrayLocked = typeof force === 'boolean' ? force : !xrayLocked;
+      telemetry.xrayLocked = xrayLocked;
+      telemetry.xrayActive = xrayLocked || xrayLensRadius > 0.015;
+      emitTelemetry(true);
+      return xrayLocked;
+    },
+    setHandPoseOverride: (pose: string | null) => {
+      if (pose === null) {
+        handPoseOverride = null;
+      } else {
+        const key = pose.trim().toLowerCase();
+        if (key in POSE_OVERRIDE_MAP) {
+          handPoseOverride = POSE_OVERRIDE_MAP[key];
+        } else {
+          handPoseOverride = null;
+        }
+      }
+      stage1.setHandPoseOverride(handPoseOverride);
+      stage2.setHandPoseOverride(handPoseOverride);
+      stage3.setHandPoseOverride(handPoseOverride);
+      stage4.setHandPoseOverride(handPoseOverride);
+      stage5.setHandPoseOverride(handPoseOverride);
+      telemetry.handPoseOverride = handPoseOverride;
+      if (handPoseOverride) {
+        telemetry.activeHandPose = handPoseOverride;
+      }
+      emitTelemetry(true);
+    },
+    runBenchmark: () => {
+      if (benchmarkActive && benchmarkPromise) {
+        return benchmarkPromise;
+      }
+      dismissLoaderSplash();
+      stage5.setSpireOpen(false);
+      stage5.selectProject(null);
+      stage5.dismissMetaShrine(false);
+      api.jumpToProgress(0.78, true);
+      benchmarkActive = true;
+      benchmarkStartMs = performance.now();
+      benchmarkFrames = 0;
+      benchmarkSumCalls = 0;
+      benchmarkSumTriangles = 0;
+      benchmarkFrameTimes.length = 0;
+      stage5.setBenchmarkOrbit(true, 0);
+      benchmarkPromise = new Promise<EngineBenchmarkResult>((resolve) => {
+        benchmarkResolve = resolve;
+      });
+      return benchmarkPromise;
+    },
+    getGpuDiagnostics: (): GpuDiagnosticsSnapshot => {
+      const frameTimesMs: number[] = [];
+      const start = frameTimeCount < 60 ? 0 : frameTimeWriteIdx;
+      for (let i = 0; i < frameTimeCount; i++) {
+        const idx = (start + i) % 60;
+        frameTimesMs.push(+frameTimeRing[idx].toFixed(2));
+      }
+      return {
+        fps: adaptiveQuality.getFps(),
+        frameTimeMs: +(lastFrameDt * 1000).toFixed(2),
+        frameTimesMs,
+        drawCalls: lastDrawCalls,
+        triangles: lastTriangles,
+        dpr: adaptiveQuality.getDpr(),
+        tier: adaptiveQuality.getTier(),
+        activeHandPose: telemetry.activeHandPose ?? 'GLASS_PRESS',
+        xrayLocked,
+      };
+    },
+    unlockAudioFromLoader: async (enableSound: boolean) => {
+      const next = await audio.setAudioEnabled(enableSound);
+      telemetry.audioEnabled = next;
+      emitTelemetry(true);
+      return next;
     },
     setAudioEnabled: async (enabled: boolean) => {
       const next = await audio.setAudioEnabled(enabled);
@@ -995,6 +1341,10 @@ export function createSignalZeroEngine(
       if (disposed) return;
       disposed = true;
       cancelAnimationFrame(rafId);
+
+      if (benchmarkActive && benchmarkResolve) {
+        finalizeBenchmark(performance.now() - benchmarkStartMs);
+      }
 
       resizeObserver?.disconnect();
       canvas.removeEventListener('contextmenu', onContextMenu);
@@ -1017,6 +1367,7 @@ export function createSignalZeroEngine(
       stage3.dispose();
       stage4.dispose();
       stage5.dispose();
+      stage6.dispose();
       portalCompositeGeo.dispose();
       portalCompositeMat.dispose();
       disposeXRaySharedUniforms(xrayUniforms);
@@ -1045,6 +1396,11 @@ export function createSignalZeroEngine(
     selectKinemaFilm: (filmId: string | null) => api.selectKinemaFilm(filmId),
     dismissMetaShrine: (openArchitectureInspector?: boolean) =>
       api.dismissMetaShrine(openArchitectureInspector),
+    replayFinaleSign: () => api.replayFinaleSign(),
+    toggleXray: (force?: boolean) => api.toggleXray(force),
+    setHandPoseOverride: (pose: string | null) => api.setHandPoseOverride(pose),
+    runBenchmark: () => api.runBenchmark(),
+    getGpuDiagnostics: () => api.getGpuDiagnostics(),
     getState: () => ({
       progress: telemetry.progress,
       targetProgress: telemetry.targetProgress,
@@ -1062,6 +1418,13 @@ export function createSignalZeroEngine(
       kinemaInSpace: stage5.isKinemaInSpace(),
       kinemaSelectedFilmId: telemetry.kinemaSelectedFilm?.id ?? null,
       voxaSpeaking: telemetry.voxaSpeaking,
+      xrayLocked: Boolean(telemetry.xrayLocked),
+      xrayActive: Boolean(telemetry.xrayActive),
+      activeHandPose: telemetry.activeHandPose ?? 'GLASS_PRESS',
+      stage6SignProgress: telemetry.stage6SignProgress ?? 0,
+      stage6SignComplete: Boolean(telemetry.stage6SignComplete),
+      drawCalls: lastDrawCalls,
+      triangles: lastTriangles,
       fps: telemetry.fps,
       dpr: telemetry.dpr,
       assetsReady: telemetry.assetsReady,

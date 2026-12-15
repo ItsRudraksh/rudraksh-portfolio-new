@@ -4,6 +4,7 @@ import trailFrag from '../shaders/trail.frag.glsl';
 import frostFrag from '../shaders/frost.frag.glsl';
 import matcapRimVert from '../shaders/matcapRim.vert.glsl';
 import matcapRimFrag from '../shaders/matcapRim.frag.glsl';
+import type { HandPoseId } from '../timeline/masterTimeline';
 import type { AssetVault } from './AssetVault';
 import { HandRigController } from './HandRigController';
 import type { XRaySharedUniforms } from './HandXRayMaterial';
@@ -109,6 +110,8 @@ export class Stage1FrostGate {
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerVec2 = new THREE.Vector2();
+  private poseOverride: HandPoseId | null = null;
+  private activePoseName = 'GLASS_PRESS';
 
   constructor(
     rtType: THREE.TextureDataType,
@@ -452,6 +455,14 @@ export class Stage1FrostGate {
     return val;
   }
 
+  public setHandPoseOverride(pose: HandPoseId | null): void {
+    this.poseOverride = pose;
+  }
+
+  public getActivePoseName(): string {
+    return this.poseOverride ?? this.handRig?.getCurrentPoseSummary() ?? this.activePoseName;
+  }
+
   public raycastHand(pointerNdcX: number, pointerNdcY: number): boolean {
     if (this.handRig) {
       this.handRig.updateSkeletonMatrices();
@@ -653,7 +664,9 @@ export class Stage1FrostGate {
       const trackWeight = (1 - smoothstep(0.11, 0.14, progress)) * (1 - Math.min(1, punchPullback + punchThrust));
       this.handRig.setCursorPress(pointerNdcX, pointerNdcY, safeDt, tapAnimPulse, trackWeight);
 
-      if (this.shatterTriggered && this.shatterTimer > 0.04) {
+      if (this.poseOverride) {
+        this.handRig.applyBlendedPose(this.poseOverride, this.poseOverride, 0, elapsed, 0, 0.55);
+      } else if (this.shatterTriggered && this.shatterTimer > 0.04) {
         const clench = smoothstep(0.02, 0.2, this.shatterTimer);
         this.handRig.applyBlendedPose('REACHING', 'CLENCH_FIST', clench, elapsed, 0, 0.6);
       } else if (progress < 0.085) {
@@ -666,6 +679,7 @@ export class Stage1FrostGate {
         const clenchT = smoothstep(0.125, 0.155, progress);
         this.handRig.applyBlendedPose('REACHING', 'CLENCH_FIST', 0.25 + clenchT * 0.75, elapsed, 0, 0.55);
       }
+      this.activePoseName = this.handRig.getCurrentPoseSummary();
     }
 
     this.monolithRoot.position.y = -0.16 + Math.sin(elapsed * 1.1) * 0.04;

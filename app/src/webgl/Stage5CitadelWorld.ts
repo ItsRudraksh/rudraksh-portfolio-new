@@ -9,6 +9,7 @@ import type {
   SkyMode,
 } from '../types/signalZero';
 import type { AudioEngine } from '../core/AudioEngine';
+import type { HandPoseId } from '../timeline/masterTimeline';
 import oceanVert from '../shaders/ocean.vert.glsl';
 import oceanFrag from '../shaders/ocean.frag.glsl';
 import type { AssetVault } from './AssetVault';
@@ -369,6 +370,10 @@ export class Stage5CitadelWorld {
   public spireOpen = false;
   public skyModeOverride: SkyMode | null = null;
   public currentSkyMode: SkyMode = 'twilight';
+  private handPoseOverride: HandPoseId | null = null;
+  private activeDimensionPose = 'PART_AND_RELEASE';
+  private benchmarkOrbitActive = false;
+  private benchmarkOrbitAngle = 0;
 
   constructor(tier: 0 | 1, xrayUniforms: XRaySharedUniforms, audio: AudioEngine | null = null) {
     this.tier = tier;
@@ -600,6 +605,23 @@ export class Stage5CitadelWorld {
 
   public setAudioEngine(audio: AudioEngine): void {
     this.audio = audio;
+  }
+
+  public getCamera(): THREE.PerspectiveCamera {
+    return this.camera;
+  }
+
+  public setHandPoseOverride(pose: HandPoseId | null): void {
+    this.handPoseOverride = pose;
+  }
+
+  public getActivePoseName(): string {
+    return this.activeDimensionPose;
+  }
+
+  public setBenchmarkOrbit(active: boolean, angleRad = 0): void {
+    this.benchmarkOrbitActive = active;
+    this.benchmarkOrbitAngle = angleRad;
   }
 
   private buildArchitecturalPlaza(): void {
@@ -2452,21 +2474,40 @@ export class Stage5CitadelWorld {
     } else {
       const stage6Pull = smoothstep(0.88, 1.0, progress);
       const portalZoom = progress < 0.68 ? 1 - smoothstep(0.55, 0.68, progress) : 0;
-      const orbitAzimuth = 0.72 + stage5T * 0.42 + pointerNdcX * 0.14 - arrivalDescent * 0.22;
-      const baseDist =
-        (14.4 + stage6Pull * 4.2 + arrivalDescent * 4.4 + portalZoom * 11.5) * mobilePullback;
-      const camHeight =
-        8.4 +
-        arrivalDescent * 5.0 +
-        portalZoom * 6.0 +
-        stage6Pull * (isPortrait ? 2.8 : 1.8) -
-        pointerNdcY * 0.55;
+      const orbitAzimuth = this.benchmarkOrbitActive
+        ? 0.72 + this.benchmarkOrbitAngle
+        : 0.72 + stage5T * 0.42 + pointerNdcX * 0.14 - arrivalDescent * 0.22;
+      const baseDist = this.benchmarkOrbitActive
+        ? 14.4 * mobilePullback
+        : (14.4 + stage6Pull * 4.2 + arrivalDescent * 4.4 + portalZoom * 11.5) * mobilePullback;
+      const camHeight = this.benchmarkOrbitActive
+        ? 8.4
+        : 8.4 +
+          arrivalDescent * 5.0 +
+          portalZoom * 6.0 +
+          stage6Pull * (isPortrait ? 2.8 : 1.8) -
+          pointerNdcY * 0.55;
       this.scratchCamTarget.set(
         Math.cos(orbitAzimuth) * baseDist,
         camHeight,
         Math.sin(orbitAzimuth) * baseDist
       );
-      this.scratchLookTarget.set(0, 0.5 - stage6Pull * (isPortrait ? 1.65 : 0.55), 0);
+
+      if (this.benchmarkOrbitActive) {
+        this.scratchLookTarget.set(0, 0.5, 0);
+      } else {
+        const fwdX = -this.scratchCamTarget.x;
+        const fwdZ = -this.scratchCamTarget.z;
+        const fwdLen = Math.hypot(fwdX, fwdZ) || 1;
+        const rightX = -fwdZ / fwdLen;
+        const rightZ = fwdX / fwdLen;
+        const shiftAmt = isPortrait ? 0 : aspect < 1.5 ? 3.15 : 3.35;
+        this.scratchLookTarget.set(
+          rightX * stage6Pull * shiftAmt,
+          0.5 - stage6Pull * (isPortrait ? 2.15 : 0.55),
+          rightZ * stage6Pull * shiftAmt
+        );
+      }
     }
 
     if (!this.cameraInitialized) {
@@ -2474,7 +2515,9 @@ export class Stage5CitadelWorld {
       this.currLookAt.copy(this.scratchLookTarget);
       this.cameraInitialized = true;
     } else {
-      const camFactor = 1 - Math.exp(-(this.kinemaLaunchProgress > 0.02 ? 4.2 : 5.4) * safeDt);
+      const camFactor = this.benchmarkOrbitActive
+        ? 1
+        : 1 - Math.exp(-(this.kinemaLaunchProgress > 0.02 ? 4.2 : 5.4) * safeDt);
       this.camera.position.lerp(this.scratchCamTarget, camFactor);
       this.currLookAt.lerp(this.scratchLookTarget, camFactor);
     }
@@ -2488,9 +2531,10 @@ export class Stage5CitadelWorld {
 
     this.camera.lookAt(this.currLookAt);
     this.camera.updateMatrixWorld();
+    this.audio?.syncListenerToCamera(this.camera);
 
     // --- 4. Dimension Hijack 17-Bone Hand Rig Choreography ---
-    this.updateDimensionHand(elapsed, safeDt);
+    this.updateDimensionHand(elapsed, safeDt, progress);
 
     // --- 5. Project 2D Markers ---
     if (!markersActive || this.spireOpen || this.isKinemaInSpace() || this.metaShrineActive) {
@@ -2666,8 +2710,12 @@ export class Stage5CitadelWorld {
     renderer.render(this.scene, this.camera);
   }
 
-  private updateDimensionHand(elapsed: number, dt: number): void {
-    if (!this.dimensionHandRig) return;
+  private updateDimensionHand(elapsed: number, dt: number, progress: number): void {
+    if (!this.dimensionHandRig) {
+      this.activeDimensionPose =
+        this.handPoseOverride ?? this.submergedHandRig?.getCurrentPoseSummary() ?? 'PART_AND_RELEASE';
+      return;
+    }
 
     this.dimensionHandRig.updateFingerPresses(dt);
 
@@ -2698,6 +2746,7 @@ export class Stage5CitadelWorld {
         0,
         0.18
       );
+      this.activeDimensionPose = 'MIDDLE_FINGER';
 
       this.metaShrineKeyLight.position
         .copy(this.dimensionHandHolder.position)
@@ -2733,6 +2782,7 @@ export class Stage5CitadelWorld {
       this.dimensionHandHolder.rotation.set(0.32, 0.95, -0.42 - this.vinylFlipProgress * 0.85);
       this.dimensionHandHolder.scale.setScalar(1.32);
       this.dimensionHandRig.applyBlendedPose('GRIP_RIM', 'GRIP_RIM', 0, elapsed, 0, 0.35);
+      this.activeDimensionPose = 'GRIP_RIM';
       return;
     }
 
@@ -2751,6 +2801,7 @@ export class Stage5CitadelWorld {
       this.dimensionHandHolder.rotation.set(Math.PI * 0.56, -0.32, 0.14);
       this.dimensionHandHolder.scale.setScalar(0.84);
       this.dimensionHandRig.applyBlendedPose('TYPING_PRESS', 'TYPING_PRESS', 0, elapsed, 0, 0.25);
+      this.activeDimensionPose = 'TYPING_PRESS';
       return;
     }
 
@@ -2768,6 +2819,7 @@ export class Stage5CitadelWorld {
       this.dimensionHandHolder.rotation.set(0.45, -0.45, 0.15);
       this.dimensionHandHolder.scale.setScalar(1.15);
       this.dimensionHandRig.applyBlendedPose('HAND_SLAM', 'HAND_SLAM', 0, elapsed, 0, 0.2);
+      this.activeDimensionPose = 'HAND_SLAM';
       return;
     }
 
@@ -2785,10 +2837,63 @@ export class Stage5CitadelWorld {
       this.dimensionHandHolder.rotation.set(-0.35 + scoop * 0.65, 0, 0);
       this.dimensionHandHolder.scale.setScalar(1.15 * fade + 0.01);
       this.dimensionHandRig.applyBlendedPose('SCOOP_LAUNCH', 'SCOOP_LAUNCH', 0, elapsed, 0, 0.25);
+      this.activeDimensionPose = 'SCOOP_LAUNCH';
+      return;
+    }
+
+    // 6. Terminal handPoseOverride in front-right of camera across Stage 5/6
+    const stage6OwnsSign =
+      progress >= 0.892 &&
+      this.handPoseOverride === 'SIGN_INDEX' &&
+      !this.spireOpen &&
+      !this.selectedProjectId;
+    if (this.handPoseOverride !== null && !stage6OwnsSign) {
+      this.dimensionHandHolder.visible = true;
+      const forward = this.scratchVecA.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      const up = this.scratchVecB.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+      const right = this.scratchVecC.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+
+      const isPortrait = this.camera.aspect < 0.85;
+      this.dimensionHandHolder.position
+        .copy(this.camera.position)
+        .addScaledVector(forward, 5.45)
+        .addScaledVector(right, isPortrait ? 0.42 : 1.05)
+        .addScaledVector(up, (isPortrait ? -0.22 : -0.1) + Math.sin(elapsed * 1.4) * 0.035);
+
+      this.scratchEuler.set(0.08, -0.22, 0.04);
+      this.scratchQuat.setFromEuler(this.scratchEuler);
+      this.dimensionHandHolder.quaternion.copy(this.camera.quaternion).multiply(this.scratchQuat);
+      this.dimensionHandHolder.scale.setScalar(isPortrait ? 0.68 : 0.84);
+
+      this.dimensionHandRig.applyBlendedPose(
+        this.handPoseOverride,
+        this.handPoseOverride,
+        0,
+        elapsed,
+        0,
+        0.45
+      );
+      this.activeDimensionPose = this.handPoseOverride;
+
+      this.metaShrineKeyLight.position
+        .copy(this.dimensionHandHolder.position)
+        .addScaledVector(right, -1.8)
+        .addScaledVector(up, 2.0)
+        .addScaledVector(forward, -1.8);
+      this.metaShrineKeyLight.intensity = 10.0;
+
+      this.metaShrineRimLight.position
+        .copy(this.dimensionHandHolder.position)
+        .addScaledVector(right, 1.8)
+        .addScaledVector(up, 1.2)
+        .addScaledVector(forward, 1.6);
+      this.metaShrineRimLight.intensity = 14.0;
       return;
     }
 
     this.dimensionHandHolder.visible = false;
+    this.activeDimensionPose =
+      this.handPoseOverride ?? this.submergedHandRig?.getCurrentPoseSummary() ?? 'PART_AND_RELEASE';
   }
 
   public dispose(): void {

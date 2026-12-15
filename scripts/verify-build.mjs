@@ -242,8 +242,32 @@ try {
   );
   report.checks.assetsReady = true;
 
-  // Allow LoaderOverlay 450ms fade-out animation to complete & fonts to settle
-  await page.waitForTimeout(600);
+  // Check LoaderOverlay split pill ("Enter with Sound" / "Enter Muted") and dismiss cleanly
+  const enterSoundBtn = page.locator('[data-enter-sound="true"]');
+  const enterMutedBtn = page.locator('[data-enter-muted="true"]');
+  await page.waitForTimeout(250);
+  const soundVisible = await enterSoundBtn.isVisible().catch(() => false);
+  const mutedVisible = await enterMutedBtn.isVisible().catch(() => false);
+  report.checks.loaderSplitPillVisible = soundVisible && mutedVisible;
+  if (soundVisible) {
+    await enterSoundBtn.click();
+    const dismissed = await page
+      .waitForFunction(
+        () =>
+          !document.querySelector('[data-enter-sound="true"]') &&
+          !document.querySelector('[aria-label="Portfolio ready to enter"]'),
+        null,
+        { timeout: 900 }
+      )
+      .then(() => true)
+      .catch(() => false);
+    report.checks.loaderDismissed = dismissed && !(await enterSoundBtn.isVisible().catch(() => false));
+  } else {
+    report.checks.loaderDismissed = true;
+  }
+
+  // Allow LoaderOverlay fade-out animation to settle & fonts to finish loading
+  await page.waitForTimeout(300);
   await page.evaluate(() => document.fonts?.ready);
 
   // Check computed font families on display/heading/section elements
@@ -587,7 +611,7 @@ try {
       // Cadence
       const cadenceBtn = page.locator('[data-landmark-id="cadence"]');
       let cadenceOk = false;
-      if (await cadenceBtn.isVisible().catch(() => false)) {
+      if (await cadenceBtn.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false)) {
         await cadenceBtn.click();
         await page.waitForTimeout(900);
         for (const k of ['a', 's', 'd', 'f']) {
@@ -615,7 +639,7 @@ try {
       // SketchSQL
       const sqlBtn = page.locator('[data-landmark-id="sketchsql"]');
       let sketchSqlOk = false;
-      if (await sqlBtn.isVisible().catch(() => false)) {
+      if (await sqlBtn.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false)) {
         await sqlBtn.click();
         await page.waitForTimeout(1200);
         sketchSqlOk = await page.evaluate((tables) => {
@@ -637,7 +661,7 @@ try {
       // Kinema
       const kinemaBtn = page.locator('[data-landmark-id="kinema"]');
       let kinemaOk = false;
-      if (await kinemaBtn.isVisible().catch(() => false)) {
+      if (await kinemaBtn.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false)) {
         await kinemaBtn.click();
         await page.waitForTimeout(1350);
         const inSpace = await page.evaluate(
@@ -650,7 +674,7 @@ try {
         await page.waitForTimeout(200);
         const filmCard = page.locator('[data-kinema-film-card="true"]');
         if (!(await filmCard.isVisible().catch(() => false))) {
-          await page.evaluate(() => window.__SIGNAL_ZERO__?.selectKinemaFilm?.('bom-01'));
+          await page.evaluate(() => window.__SIGNAL_ZERO__?.selectKinemaFilm?.('pyaasa'));
           await page.waitForTimeout(200);
         }
         kinemaOk = inSpace && (await filmCard.isVisible().catch(() => false));
@@ -661,7 +685,7 @@ try {
       // Voxa
       const voxaBtn = page.locator('[data-landmark-id="voxa"]');
       let voxaOk = false;
-      if (await voxaBtn.isVisible().catch(() => false)) {
+      if (await voxaBtn.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false)) {
         await voxaBtn.click();
         await page.waitForTimeout(850);
         const barVisible = await page.locator('[data-voxa-bar="true"]').isVisible().catch(() => false);
@@ -679,7 +703,7 @@ try {
       // SIGNAL // ZERO Meta Shrine
       const szBtn = page.locator('[data-landmark-id="signal_zero"]');
       let shrineOk = false;
-      if (await szBtn.isVisible().catch(() => false)) {
+      if (await szBtn.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false)) {
         await szBtn.click();
         const overlay = page.locator('[data-meta-shrine-overlay="true"]');
         const shown = await overlay
@@ -831,7 +855,25 @@ try {
     null,
     { timeout: 20000 }
   );
-  await mPage.waitForTimeout(600);
+  await mPage.waitForTimeout(250);
+  const mEnterSound = mPage.locator('[data-enter-sound="true"]');
+  const mEnterMuted = mPage.locator('[data-enter-muted="true"]');
+  const mSoundVis = await mEnterSound.isVisible().catch(() => false);
+  const mMutedVis = await mEnterMuted.isVisible().catch(() => false);
+  report.checks.mobileLoaderSplitPillVisible = mSoundVis && mMutedVis;
+  if (mSoundVis) {
+    await mEnterSound.tap();
+    await mPage
+      .waitForFunction(
+        () =>
+          !document.querySelector('[data-enter-sound="true"]') &&
+          !document.querySelector('[aria-label="Portfolio ready to enter"]'),
+        null,
+        { timeout: 900 }
+      )
+      .catch(() => null);
+  }
+  await mPage.waitForTimeout(300);
 
   const overflowStage1 = await mPage.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth + 2

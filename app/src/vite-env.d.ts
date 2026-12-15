@@ -1,7 +1,11 @@
 /// <reference types="vite/client" />
 /// <reference types="vite-plugin-glsl/ext" />
 
-import type { SkyMode } from './types/signalZero';
+import type {
+  EngineBenchmarkResult,
+  GpuDiagnosticsSnapshot,
+  SkyMode,
+} from './types/signalZero';
 
 export interface SignalZeroDebugHandle {
   jumpToProgress: (p: number) => void;
@@ -15,6 +19,11 @@ export interface SignalZeroDebugHandle {
   triggerVoxaSpeak: (text: string) => void;
   selectKinemaFilm: (filmId: string | null) => void;
   dismissMetaShrine: (openArchitectureInspector?: boolean) => void;
+  replayFinaleSign: () => void;
+  toggleXray: (force?: boolean) => boolean;
+  setHandPoseOverride: (pose: string | null) => void;
+  runBenchmark: () => Promise<EngineBenchmarkResult>;
+  getGpuDiagnostics: () => GpuDiagnosticsSnapshot;
   getState: () => {
     progress: number;
     targetProgress: number;
@@ -32,6 +41,13 @@ export interface SignalZeroDebugHandle {
     kinemaInSpace: boolean;
     kinemaSelectedFilmId: string | null;
     voxaSpeaking: boolean;
+    xrayLocked: boolean;
+    xrayActive: boolean;
+    activeHandPose: string;
+    stage6SignProgress: number;
+    stage6SignComplete: boolean;
+    drawCalls: number;
+    triangles: number;
     fps: number;
     dpr: number;
     assetsReady: boolean;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { HandPoseId } from '../timeline/masterTimeline';
 import type { AssetVault } from './AssetVault';
 import { HandRigController } from './HandRigController';
 import { applyHandXRayToStandardMaterial, type XRaySharedUniforms } from './HandXRayMaterial';
@@ -75,6 +76,8 @@ export class Stage4PortalBreach {
   private readonly pointerVec2 = new THREE.Vector2();
 
   private currentFov = 45;
+  private poseOverride: HandPoseId | null = null;
+  private activePoseName = 'TUNNEL_REACH';
 
   constructor(xrayUniforms: XRaySharedUniforms) {
     this.scene.background = new THREE.Color('#060D0B');
@@ -389,6 +392,14 @@ export class Stage4PortalBreach {
     return 1.08 + rampUp * 0.08 - rampDown * 0.06;
   }
 
+  public setHandPoseOverride(pose: HandPoseId | null): void {
+    this.poseOverride = pose;
+  }
+
+  public getActivePoseName(): string {
+    return this.poseOverride ?? this.handRig?.getCurrentPoseSummary() ?? this.activePoseName;
+  }
+
   public raycastHand(pointerNdcX: number, pointerNdcY: number): boolean {
     if (!this.handRig || !this.handGroup.visible) return false;
     this.handRig.updateSkeletonMatrices();
@@ -498,16 +509,28 @@ export class Stage4PortalBreach {
 
     // 17-bone hand: reaches forward into the aperture, then splays wide and lowers out of frame
     if (this.handRig) {
-      const releaseT = smoothstep(0.54, 0.9, p);
-      this.handRig.applyBlendedPose('TUNNEL_REACH', 'PART_AND_RELEASE', releaseT, elapsed, 0, 0.7);
-      const dropOut = smoothstep(0.62, 0.96, p);
-      this.handGroup.visible = p < 0.95;
-      this.handGroup.position.set(
-        pointerNdcX * 0.14 * (1 - dropOut),
-        -0.95 - dropOut * 1.85,
-        this.camera.position.z - 2.35 - releaseT * 0.45
-      );
-      this.handGroup.rotation.set(0.15, pointerNdcX * 0.16, 0);
+      if (this.poseOverride) {
+        this.handRig.applyBlendedPose(this.poseOverride, this.poseOverride, 0, elapsed, 0, 0.55);
+        this.handGroup.visible = true;
+        this.handGroup.position.set(
+          pointerNdcX * 0.14,
+          -0.65,
+          this.camera.position.z - 2.35
+        );
+        this.handGroup.rotation.set(0.1, pointerNdcX * 0.16, 0);
+      } else {
+        const releaseT = smoothstep(0.54, 0.9, p);
+        this.handRig.applyBlendedPose('TUNNEL_REACH', 'PART_AND_RELEASE', releaseT, elapsed, 0, 0.7);
+        const dropOut = smoothstep(0.62, 0.96, p);
+        this.handGroup.visible = p < 0.95;
+        this.handGroup.position.set(
+          pointerNdcX * 0.14 * (1 - dropOut),
+          -0.95 - dropOut * 1.85,
+          this.camera.position.z - 2.35 - releaseT * 0.45
+        );
+        this.handGroup.rotation.set(0.15, pointerNdcX * 0.16, 0);
+      }
+      this.activePoseName = this.handRig.getCurrentPoseSummary();
     }
 
     renderer.setRenderTarget(outputTarget);

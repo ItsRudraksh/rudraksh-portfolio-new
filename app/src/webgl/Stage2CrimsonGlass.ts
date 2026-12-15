@@ -4,6 +4,7 @@ import curtainFrag from '../shaders/curtain.frag.glsl';
 import matcapRimVert from '../shaders/matcapRim.vert.glsl';
 import matcapRimFrag from '../shaders/matcapRim.frag.glsl';
 import refractionFrag from '../shaders/refraction.frag.glsl';
+import type { HandPoseId } from '../timeline/masterTimeline';
 import type { AssetVault } from './AssetVault';
 import { HandRigController } from './HandRigController';
 import { applyHandXRayToStandardMaterial, type XRaySharedUniforms } from './HandXRayMaterial';
@@ -91,6 +92,8 @@ export class Stage2CrimsonGlass {
   private prevPointerNdcX = 0;
   private prevPointerNdcY = 0;
   private hasPrevPointer = false;
+  private poseOverride: HandPoseId | null = null;
+  private activePoseName = 'CLENCH_FIST';
 
   constructor(
     rtType: THREE.TextureDataType,
@@ -444,6 +447,14 @@ export class Stage2CrimsonGlass {
     (this.refractionMat.uniforms.uResolution.value as THREE.Vector2).set(fboW, fboH);
   }
 
+  public setHandPoseOverride(pose: HandPoseId | null): void {
+    this.poseOverride = pose;
+  }
+
+  public getActivePoseName(): string {
+    return this.poseOverride ?? this.handRig?.getCurrentPoseSummary() ?? this.activePoseName;
+  }
+
   public raycastHand(pointerNdcX: number, pointerNdcY: number): boolean {
     if (this.handRig) {
       this.handRig.updateSkeletonMatrices();
@@ -488,15 +499,20 @@ export class Stage2CrimsonGlass {
 
     // 17-bone hand: CLENCH_FIST -> WEIGHTLESS_FALL with scroll-velocity finger lag
     if (this.handRig) {
-      const relaxT = smoothstep(0.0, 0.34, localT);
-      this.handRig.applyBlendedPose(
-        'CLENCH_FIST',
-        'WEIGHTLESS_FALL',
-        relaxT,
-        elapsed,
-        velocity,
-        0.95
-      );
+      if (this.poseOverride) {
+        this.handRig.applyBlendedPose(this.poseOverride, this.poseOverride, 0, elapsed, velocity, 0.55);
+      } else {
+        const relaxT = smoothstep(0.0, 0.34, localT);
+        this.handRig.applyBlendedPose(
+          'CLENCH_FIST',
+          'WEIGHTLESS_FALL',
+          relaxT,
+          elapsed,
+          velocity,
+          0.95
+        );
+      }
+      this.activePoseName = this.handRig.getCurrentPoseSummary();
     }
 
     // Animate radial shatter burst at entry (0.16 -> 0.23)

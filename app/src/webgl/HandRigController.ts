@@ -147,6 +147,15 @@ const HAND_POSES: Record<HandPoseId, HandPoseSpec> = {
     ring: { c1: 1.32, c2: 1.38, c3: 1.12, splay: 0.0 },
     pinky: { c1: 1.32, c2: 1.38, c3: 1.12, splay: -0.04 },
   },
+  SIGN_INDEX: {
+    forearmRot: [-0.26, -0.14, 0.05],
+    wristRot: [-0.08, 0.05, -0.03],
+    thumb: { c1: 0.66, c2: 0.72, c3: 0.48, splay: -0.16, twist: 0.52 },
+    index: { c1: -0.05, c2: -0.22, c3: -0.04, splay: -0.06 },
+    middle: { c1: 1.24, c2: 1.32, c3: 1.04, splay: 0.0 },
+    ring: { c1: 1.28, c2: 1.35, c3: 1.07, splay: -0.02 },
+    pinky: { c1: 1.32, c2: 1.38, c3: 1.1, splay: -0.05 },
+  },
 };
 
 export type FingerName = 'thumb' | 'index' | 'middle' | 'ring' | 'pinky';
@@ -172,8 +181,15 @@ export class HandRigController {
   private readonly scratchBox = new THREE.Box3();
   private readonly scratchSize = new THREE.Vector3();
   private readonly scratchCenter = new THREE.Vector3();
+  private readonly scratchTipMid = new THREE.Vector3();
+  private readonly scratchTipBase = new THREE.Vector3();
+  private readonly scratchTipDir = new THREE.Vector3();
   private readonly meshMaterials: THREE.Material[] = [];
   private readonly skinnedMeshes: THREE.SkinnedMesh[] = [];
+
+  private currentPoseA: HandPoseId = 'GLASS_PRESS';
+  private currentPoseB: HandPoseId = 'GLASS_PRESS';
+  private currentBlend = 0;
 
   // Pre-allocated cursor tracking & double-tap state
   private smoothCursorX = 0;
@@ -330,6 +346,36 @@ export class HandRigController {
   }
 
   /**
+   * Computes the exact world-space tip of the index finger without allocations by
+   * extrapolating from the distal phalanx (`index[1] -> index[2]`).
+   */
+  public getIndexTipWorldPosition(out: THREE.Vector3): boolean {
+    const midBone = this.fingers.index[1]?.bone;
+    const tipBaseBone = this.fingers.index[2]?.bone;
+    if (!midBone || !tipBaseBone) return false;
+
+    this.updateSkeletonMatrices();
+    midBone.getWorldPosition(this.scratchTipMid);
+    tipBaseBone.getWorldPosition(this.scratchTipBase);
+    this.scratchTipDir.subVectors(this.scratchTipBase, this.scratchTipMid);
+    out.copy(this.scratchTipBase).addScaledVector(this.scratchTipDir, 0.85);
+    return true;
+  }
+
+  /**
+   * Returns a concise summary of the currently applied hand pose(s).
+   */
+  public getCurrentPoseSummary(): string {
+    if (this.currentPoseA === this.currentPoseB || this.currentBlend <= 0.05) {
+      return this.currentPoseA;
+    }
+    if (this.currentBlend >= 0.95) {
+      return this.currentPoseB;
+    }
+    return `${this.currentPoseA} -> ${this.currentPoseB}`;
+  }
+
+  /**
    * Blends smoothly between two named poses with organic breathing and
    * optional scroll-velocity finger trailing + Stage 1 cursor press articulation.
    */
@@ -342,6 +388,9 @@ export class HandRigController {
     breathAmount = 1.0
   ): void {
     const t = clamp(blend, 0, 1);
+    this.currentPoseA = poseA;
+    this.currentPoseB = poseB;
+    this.currentBlend = t;
     const a = HAND_POSES[poseA];
     const b = HAND_POSES[poseB];
     const velLag = clamp(velocity * 0.24, -0.22, 0.22);

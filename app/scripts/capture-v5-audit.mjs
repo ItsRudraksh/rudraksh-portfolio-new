@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -517,6 +518,8 @@ async function evaluateDomLayout(page, options = {}) {
           const backBtn = Array.from(card.querySelectorAll('button')).find((b) =>
             b.textContent?.includes('Back to top')
           );
+          const signoffBoxEl = card.querySelector('[data-rk-signoff-box="true"]');
+          const replayBtnEl = card.querySelector('[data-replay-signoff="true"]');
 
           const inspectTarget = (el, label) => {
             if (!el) return { label, ok: false, reason: 'missing' };
@@ -535,22 +538,69 @@ async function evaluateDomLayout(page, options = {}) {
             return { label, ok: visible, box: toBox(r), insideCard };
           };
 
+          const emailItem = inspectTarget(emailLink, 'email');
+          const signoffItem = inspectTarget(signoffBoxEl, 'rk-signoff-box');
+          const replayItem = inspectTarget(replayBtnEl, 'replay-signoff');
+
+          const signoffBoxNoClip = signoffBoxEl
+            ? signoffBoxEl.scrollWidth <= signoffBoxEl.clientWidth + 2 &&
+              signoffBoxEl.scrollHeight <= signoffBoxEl.clientHeight + 2
+            : false;
+          const signoffOverlapsHeader = signoffItem.box
+            ? headerBoxes.some((hb) => overlaps(signoffItem.box, hb))
+            : false;
+          const signoffOverlapsEmail =
+            Boolean(signoffItem.box && emailItem.box) &&
+            overlaps(signoffItem.box, emailItem.box);
+          const replayOverlapsHeader = replayItem.box
+            ? headerBoxes.some((hb) => overlaps(replayItem.box, hb))
+            : false;
+          const replayOverlapsEmail =
+            Boolean(replayItem.box && emailItem.box) &&
+            overlaps(replayItem.box, emailItem.box);
+          const replayInsideSignoff =
+            Boolean(replayItem.box && signoffItem.box) &&
+            replayItem.box.left >= signoffItem.box.left - 2 &&
+            replayItem.box.top >= signoffItem.box.top - 2 &&
+            replayItem.box.right <= signoffItem.box.right + 2 &&
+            replayItem.box.bottom <= signoffItem.box.bottom + 2;
+
           const items = [
-            inspectTarget(emailLink, 'email'),
+            emailItem,
             inspectTarget(githubLink, 'ItsRudraksh'),
             inspectTarget(xLink, '@rudraksh_kapoor'),
             inspectTarget(backBtn, 'Back to top'),
+            signoffItem,
+            replayItem,
           ];
+
+          const signoffLayoutOk =
+            signoffItem.ok &&
+            replayItem.ok &&
+            signoffBoxNoClip &&
+            replayInsideSignoff &&
+            !signoffOverlapsHeader &&
+            !signoffOverlapsEmail &&
+            !replayOverlapsHeader &&
+            !replayOverlapsEmail;
 
           result.openFrequency = {
             ok:
               cardFitsViewport &&
               cardNoInternalClip &&
               !cardOverlapsHeader &&
+              signoffLayoutOk &&
               items.every((item) => item.ok),
             cardFitsViewport,
             cardNoInternalClip,
             cardOverlapsHeader,
+            signoffLayoutOk,
+            signoffBoxNoClip,
+            replayInsideSignoff,
+            signoffOverlapsHeader,
+            signoffOverlapsEmail,
+            replayOverlapsHeader,
+            replayOverlapsEmail,
             cardBox: toBox(cardRect),
             items,
           };
@@ -652,15 +702,18 @@ async function getOpenCanvasRect(page) {
 /**
  * Measures active dialog/inspector bounds and checks for horizontal overflow or AI slop.
  */
-async function inspectDialogLayout(page, label, report) {
+async function inspectDialogLayout(
+  page,
+  label,
+  report,
+  selector = '[data-diegetic-inspector="true"], [data-foundry-hall="true"], [role="dialog"]'
+) {
   report.aiSlopHits.push(...(await collectAiSlopHits(page, label)));
-  return page.evaluate(() => {
+  return page.evaluate((sel) => {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const horizontalOverflow = document.documentElement.scrollWidth > vw + 2;
-    const el = document.querySelector(
-      '[data-diegetic-inspector="true"], [data-foundry-hall="true"], [role="dialog"]'
-    );
+    const el = document.querySelector(sel);
     if (!el) {
       return {
         dialogPresent: false,
@@ -694,7 +747,7 @@ async function inspectDialogLayout(page, label, report) {
         height: Math.round(r.height * 10) / 10,
       },
     };
-  });
+  }, selector);
 }
 
 async function tapOrClick(locator, device) {
@@ -1588,6 +1641,701 @@ async function runSignalZeroMetaShrineAudit(page, device, deviceReport, report) 
   };
 }
 
+/**
+ * Phase 3 Test 1: Loader Split Pill ("Enter with Sound" / "Enter Muted") & Dismissal
+ */
+async function runLoaderSplitPillAudit(page, device, deviceReport, report) {
+  const soundBtn = page.locator('[data-enter-sound="true"]');
+  const mutedBtn = page.locator('[data-enter-muted="true"]');
+  const loaderLabelLoc = page.locator('[aria-label="Portfolio ready to enter"]');
+
+  await soundBtn.waitFor({ state: 'visible', timeout: 5000 }).catch(() => null);
+  await mutedBtn.waitFor({ state: 'visible', timeout: 5000 }).catch(() => null);
+  await page.waitForTimeout(300);
+
+  const check = await page.evaluate(() => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const horizontalOverflow = document.documentElement.scrollWidth > vw + 2;
+    const sEl = document.querySelector('[data-enter-sound="true"]');
+    const mEl = document.querySelector('[data-enter-muted="true"]');
+
+    const inspectBtn = (el) => {
+      if (!el) return { visible: false, fits: false, text: '', box: null };
+      const r = el.getBoundingClientRect();
+      const st = window.getComputedStyle(el);
+      const visible =
+        r.width > 0 &&
+        r.height > 0 &&
+        st.visibility !== 'hidden' &&
+        parseFloat(st.opacity || '1') > 0.5;
+      const fits =
+        visible &&
+        r.left >= -1 &&
+        r.top >= -1 &&
+        r.right <= vw + 1 &&
+        r.bottom <= vh + 1;
+      return {
+        visible,
+        fits,
+        text: (el.innerText || '').trim(),
+        box: {
+          left: Math.round(r.left * 10) / 10,
+          top: Math.round(r.top * 10) / 10,
+          right: Math.round(r.right * 10) / 10,
+          bottom: Math.round(r.bottom * 10) / 10,
+        },
+      };
+    };
+
+    const sInfo = inspectBtn(sEl);
+    const mInfo = inspectBtn(mEl);
+    const buttonsOverlap =
+      Boolean(sInfo.box && mInfo.box) &&
+      !(
+        sInfo.box.right <= mInfo.box.left + 1 ||
+        sInfo.box.left >= mInfo.box.right - 1 ||
+        sInfo.box.bottom <= mInfo.box.top + 1 ||
+        sInfo.box.top >= mInfo.box.bottom - 1
+      );
+
+    return {
+      horizontalOverflow,
+      soundBtnVisible: sInfo.visible,
+      mutedBtnVisible: mInfo.visible,
+      soundLabelOk: /Enter with Sound/i.test(sInfo.text),
+      mutedLabelOk: /Enter Muted/i.test(mInfo.text),
+      fitsViewport: sInfo.fits && mInfo.fits,
+      buttonsOverlap,
+    };
+  });
+
+  report.aiSlopHits.push(
+    ...(await collectAiSlopHits(page, `${device.key}_00_loader_ready`))
+  );
+
+  const shotLoader = path.join(SCREENSHOTS_DIR, `${device.key}_00_loader_ready.png`);
+  await page.screenshot({ path: shotLoader, fullPage: false });
+  deviceReport.screenshots.push(shotLoader);
+
+  let dismissedWithin900ms = false;
+  if (check.soundBtnVisible) {
+    await tapOrClick(soundBtn, device);
+    const detached = await page
+      .waitForFunction(
+        () =>
+          !document.querySelector('[data-enter-sound="true"]') &&
+          !document.querySelector('[aria-label="Portfolio ready to enter"]'),
+        null,
+        { timeout: 900 }
+      )
+      .then(() => true)
+      .catch(() => false);
+    const soundStillVisible = await soundBtn.isVisible().catch(() => false);
+    const loaderStillVisible = await loaderLabelLoc.isVisible().catch(() => false);
+    dismissedWithin900ms = detached && !soundStillVisible && !loaderStillVisible;
+  }
+
+  await page.waitForTimeout(200);
+
+  deviceReport.loaderSplitPill = {
+    ...check,
+    dismissedWithin900ms,
+    screenshot: shotLoader,
+    ok:
+      check.soundBtnVisible &&
+      check.mutedBtnVisible &&
+      check.soundLabelOk &&
+      check.mutedLabelOk &&
+      check.fitsViewport &&
+      !check.buttonsOverlap &&
+      !check.horizontalOverflow &&
+      dismissedWithin900ms,
+  };
+}
+
+/**
+ * Phase 3 Test 2: Stage 6 "RK" Laser Finale (Mid-stroke + Completion + Layout + Replay)
+ */
+async function runStage6LaserFinaleAudit(page, device, deviceReport, report) {
+  await page.evaluate(() => {
+    window.__SIGNAL_ZERO__?.jumpToProgress(0.96);
+  });
+  await page.waitForTimeout(900);
+
+  await page
+    .waitForFunction(
+      () => {
+        const s = window.__SIGNAL_ZERO__?.getState();
+        const p = s?.stage6SignProgress ?? 0;
+        return s?.stageIndex === 5 && p > 0 && p < 1;
+      },
+      null,
+      { timeout: 1500 }
+    )
+    .catch(() => null);
+
+  const midState = await page.evaluate(() => window.__SIGNAL_ZERO__?.getState());
+  const midProgress = Math.round((midState?.stage6SignProgress ?? 0) * 1000) / 1000;
+  const midComplete = Boolean(midState?.stage6SignComplete);
+  const midTracingOk = midProgress > 0 && midProgress < 1 && !midComplete;
+
+  const pxMid = await inspectCanvasPixels(page);
+  report.aiSlopHits.push(
+    ...(await collectAiSlopHits(page, `${device.key}_06_open_frequency_mid`))
+  );
+  const shotMid = path.join(SCREENSHOTS_DIR, `${device.key}_06_open_frequency_mid.png`);
+  await page.screenshot({ path: shotMid, fullPage: false });
+  deviceReport.screenshots.push(shotMid);
+
+  const completedSignoff = await page
+    .waitForFunction(
+      () => window.__SIGNAL_ZERO__?.getState()?.stage6SignComplete === true,
+      null,
+      { timeout: 3500 }
+    )
+    .then(() => true)
+    .catch(() => false);
+  await page.waitForTimeout(150);
+
+  const pxComplete = await inspectCanvasPixels(page);
+  const layoutComplete = await evaluateDomLayout(page, { checkOpenFrequency: true });
+  report.aiSlopHits.push(
+    ...(await collectAiSlopHits(page, `${device.key}_06_open_frequency`))
+  );
+  const shotComplete = path.join(SCREENSHOTS_DIR, `${device.key}_06_open_frequency.png`);
+  await page.screenshot({ path: shotComplete, fullPage: false });
+  deviceReport.screenshots.push(shotComplete);
+
+  deviceReport.beats['06_open_frequency'] = {
+    progress: 0.96,
+    pixels: pxComplete,
+    layout: layoutComplete,
+    screenshot: shotComplete,
+  };
+
+  // Verify Replay Sign-Off resets and re-animates cleanly
+  const replayBtn = page.locator('[data-replay-signoff="true"]');
+  const replayVisible = await replayBtn.isVisible().catch(() => false);
+  let replayResetProgress = null;
+  let replayResetOk = false;
+  let replayReanimatedOk = false;
+
+  if (replayVisible) {
+    await tapOrClick(replayBtn, device);
+    await page.waitForTimeout(120);
+    const afterClickState = await page.evaluate(() => window.__SIGNAL_ZERO__?.getState());
+    replayResetProgress =
+      typeof afterClickState?.stage6SignProgress === 'number'
+        ? Math.round(afterClickState.stage6SignProgress * 1000) / 1000
+        : null;
+    replayResetOk =
+      replayResetProgress !== null &&
+      replayResetProgress < 0.9 &&
+      afterClickState?.stage6SignComplete === false;
+
+    const midReTrace = await page
+      .waitForFunction(
+        () => {
+          const s = window.__SIGNAL_ZERO__?.getState();
+          const p = s?.stage6SignProgress ?? 0;
+          return p > 0.05 && p < 1;
+        },
+        null,
+        { timeout: 1500 }
+      )
+      .then(() => true)
+      .catch(() => false);
+
+    const reCompleted = await page
+      .waitForFunction(
+        () => window.__SIGNAL_ZERO__?.getState()?.stage6SignComplete === true,
+        null,
+        { timeout: 3500 }
+      )
+      .then(() => true)
+      .catch(() => false);
+
+    replayReanimatedOk = midReTrace && reCompleted;
+  }
+
+  deviceReport.stage6Finale = {
+    midProgress,
+    midComplete,
+    midTracingOk,
+    midPixelsNonBlank: pxMid.nonBlank,
+    completedSignoff,
+    openFrequencyLayoutOk: Boolean(layoutComplete.openFrequency?.ok),
+    replayVisible,
+    replayResetProgress,
+    replayResetOk,
+    replayReanimatedOk,
+    screenshotMid: shotMid,
+    screenshotComplete: shotComplete,
+    ok:
+      midTracingOk &&
+      pxMid.nonBlank &&
+      completedSignoff &&
+      pxComplete.nonBlank &&
+      Boolean(layoutComplete.openFrequency?.ok) &&
+      replayVisible &&
+      replayResetOk &&
+      replayReanimatedOk,
+  };
+}
+
+/**
+ * Phase 3 Test 3A: Desktop Engine Terminal (Backquote + XRay + Sky + Hand + Resume + Bench) & GPU Telemetry Drawer (Shift+D)
+ */
+async function runDesktopTerminalAndGpuAudit(page, deviceReport, report) {
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active && typeof active.blur === 'function') active.blur();
+  });
+
+  // Open Engine Terminal with Backquote
+  await page.keyboard.press('Backquote');
+  const terminalLoc = page.locator('[data-engine-terminal="true"]');
+  const opened = await terminalLoc
+    .waitFor({ state: 'visible', timeout: 3000 })
+    .then(() => true)
+    .catch(() => false);
+
+  let terminalReport = { ok: false, opened };
+  if (opened) {
+    await page.waitForTimeout(220);
+    const inputLoc = terminalLoc.locator(
+      'input[aria-label="Engine terminal command input"]'
+    );
+
+    const runTermCmd = async (cmd, waitMs = 220) => {
+      await inputLoc.fill(cmd);
+      await inputLoc.press('Enter');
+      await page.waitForTimeout(waitMs);
+    };
+
+    await runTermCmd('xray', 240);
+    const xrayLockedOn = Boolean(
+      await page.evaluate(() => window.__SIGNAL_ZERO__?.getState()?.xrayLocked)
+    );
+
+    await runTermCmd('sky golden', 320);
+    const skyGolden = await page.evaluate(
+      () => window.__SIGNAL_ZERO__?.getState()?.skyMode
+    );
+
+    await runTermCmd('hand sign', 260);
+    const termTextAfterHandSign = await terminalLoc.innerText();
+    const handSignLogged = /17-bone hand rig locked to 'SIGN_INDEX'/i.test(
+      termTextAfterHandSign
+    );
+
+    await runTermCmd('cat resume.md', 240);
+    const resumeText = await terminalLoc.innerText();
+    const catResumeOk =
+      resumeText.includes('Sarv Bio Labs') && resumeText.includes('Waterr AI');
+
+    await runTermCmd('bench', 100);
+    const benchOutputOk = await page
+      .waitForFunction(
+        () => {
+          const el = document.querySelector('[data-engine-terminal="true"]');
+          if (!el) return false;
+          const txt = el.innerText || '';
+          return txt.includes('Avg FPS') && txt.includes('1% Low FPS');
+        },
+        null,
+        { timeout: 7500 }
+      )
+      .then(() => true)
+      .catch(() => false);
+    await page.waitForTimeout(200);
+    const handSignPoseDuringCitadel = await page.evaluate(
+      () =>
+        window.__SIGNAL_ZERO__?.getGpuDiagnostics?.()?.activeHandPose ??
+        window.__SIGNAL_ZERO__?.getState?.()?.activeHandPose ??
+        null
+    );
+
+    const terminalLayout = await inspectDialogLayout(
+      page,
+      'desktop_08_terminal_xray',
+      report,
+      '[data-engine-terminal="true"]'
+    );
+    const pxTerm = await inspectCanvasPixels(page);
+
+    const shotTerm = path.join(SCREENSHOTS_DIR, 'desktop_08_terminal_xray.png');
+    await page.screenshot({ path: shotTerm, fullPage: false });
+    deviceReport.screenshots.push(shotTerm);
+
+    // Reset state cleanly before closing
+    await runTermCmd('xray', 220);
+    const xrayResetOff = !(await page.evaluate(
+      () => window.__SIGNAL_ZERO__?.getState()?.xrayLocked
+    ));
+
+    await runTermCmd('hand auto', 260);
+    const termTextAfterHandAuto = await terminalLoc.innerText();
+    const poseAfterHandAuto = await page.evaluate(
+      () =>
+        window.__SIGNAL_ZERO__?.getGpuDiagnostics?.()?.activeHandPose ??
+        window.__SIGNAL_ZERO__?.getState?.()?.activeHandPose ??
+        null
+    );
+    const handResetAuto =
+      /returned to timeline auto/i.test(termTextAfterHandAuto) &&
+      poseAfterHandAuto !== 'SIGN_INDEX';
+
+    await runTermCmd('sky twilight', 260);
+    const skyResetTwilight =
+      (await page.evaluate(() => window.__SIGNAL_ZERO__?.getState()?.skyMode)) ===
+      'twilight';
+
+    await page.keyboard.press('Escape');
+    const closedCleanly = await terminalLoc
+      .waitFor({ state: 'hidden', timeout: 1000 })
+      .then(() => true)
+      .catch(() => false);
+    await page.waitForTimeout(180);
+
+    terminalReport = {
+      opened,
+      xrayLockedOn,
+      skyGolden,
+      handSignLogged,
+      handSignPose: handSignPoseDuringCitadel,
+      catResumeOk,
+      benchOutputOk,
+      terminalLayout,
+      pixels: pxTerm,
+      xrayResetOff,
+      handResetAuto,
+      poseAfterHandAuto,
+      skyResetTwilight,
+      closedCleanly,
+      screenshot: shotTerm,
+      ok:
+        opened &&
+        xrayLockedOn &&
+        skyGolden === 'golden' &&
+        handSignLogged &&
+        handSignPoseDuringCitadel === 'SIGN_INDEX' &&
+        catResumeOk &&
+        benchOutputOk &&
+        terminalLayout.boundsClean &&
+        !terminalLayout.horizontalOverflow &&
+        pxTerm.nonBlank &&
+        xrayResetOff &&
+        handResetAuto &&
+        skyResetTwilight &&
+        closedCleanly,
+    };
+  }
+  deviceReport.engineTerminal = terminalReport;
+
+  // Live GPU Telemetry Drawer (Shift+D)
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active && typeof active.blur === 'function') active.blur();
+  });
+  await page.keyboard.press('Shift+D');
+  const gpuDrawerLoc = page.locator('[data-gpu-telemetry="true"]');
+  const gpuOpened = await gpuDrawerLoc
+    .waitFor({ state: 'visible', timeout: 2500 })
+    .then(() => true)
+    .catch(() => false);
+
+  let gpuReport = { ok: false, opened: gpuOpened };
+  if (gpuOpened) {
+    await page.waitForTimeout(320);
+
+    const gpuChecks = await page.evaluate(() => {
+      const aside = document.querySelector('[data-gpu-telemetry="true"]');
+      if (!aside) return { present: false };
+      const canvas = aside.querySelector('canvas');
+      const cr = canvas?.getBoundingClientRect();
+      const text = aside.innerText || '';
+      return {
+        present: true,
+        hasCanvas: Boolean(canvas && cr && cr.width > 0 && cr.height > 0),
+        hasDrawCalls: /Draw Calls/i.test(text) && /\d/.test(text),
+        hasTriangles: /Triangles/i.test(text),
+        hasDpr: /DPR/i.test(text) && /\d\.\d{2}x/.test(text),
+        hasHandRigPose: /Hand Rig/i.test(text) && /(GLASS_PRESS|REACHING|CLENCH_FIST|WEIGHTLESS_FALL|OPEN_PALM_UP|TUNNEL_REACH|PART_AND_RELEASE|GRIP_RIM|TYPING_PRESS|HAND_SLAM|SCOOP_LAUNCH|MIDDLE_FINGER|SIGN_INDEX)/i.test(text),
+        textSnippet: text.replace(/\s+/g, ' ').trim(),
+      };
+    });
+
+    const gpuLayout = await inspectDialogLayout(
+      page,
+      'desktop_09_gpu_telemetry',
+      report,
+      '[data-gpu-telemetry="true"]'
+    );
+
+    const shotGpu = path.join(SCREENSHOTS_DIR, 'desktop_09_gpu_telemetry.png');
+    await page.screenshot({ path: shotGpu, fullPage: false });
+    deviceReport.screenshots.push(shotGpu);
+
+    await page.keyboard.press('Shift+D');
+    const gpuClosedCleanly = await gpuDrawerLoc
+      .waitFor({ state: 'hidden', timeout: 1000 })
+      .then(() => true)
+      .catch(() => false);
+
+    gpuReport = {
+      opened: gpuOpened,
+      ...gpuChecks,
+      layout: gpuLayout,
+      closedCleanly: gpuClosedCleanly,
+      screenshot: shotGpu,
+      ok:
+        gpuOpened &&
+        gpuChecks.present &&
+        gpuChecks.hasCanvas &&
+        gpuChecks.hasDrawCalls &&
+        gpuChecks.hasTriangles &&
+        gpuChecks.hasDpr &&
+        gpuChecks.hasHandRigPose &&
+        gpuLayout.boundsClean &&
+        !gpuLayout.horizontalOverflow &&
+        gpuClosedCleanly,
+    };
+  }
+  deviceReport.gpuTelemetry = gpuReport;
+}
+
+/**
+ * Phase 3 Test 3B: Galaxy S24 Engine Terminal Toggle & Responsive Layout Check
+ */
+async function runS24TerminalAudit(page, device, deviceReport, report) {
+  const toggleBtn = page.locator('[data-terminal-toggle="true"]');
+  const toggleVisible = await toggleBtn.isVisible().catch(() => false);
+
+  const toggleLayout = await page.evaluate(() => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const toggle = document.querySelector('[data-terminal-toggle="true"]');
+    const workBtn = document.querySelector('[data-work-resume-btn="true"]');
+    if (!toggle) return { visible: false, fits: false, overlapsWork: true, overlapsHeader: true };
+
+    const toBox = (r) => ({
+      left: r.left,
+      top: r.top,
+      right: r.right,
+      bottom: r.bottom,
+      width: r.width,
+      height: r.height,
+    });
+    const overlaps = (a, b, tol = 1) =>
+      !(
+        a.right <= b.left + tol ||
+        a.left >= b.right - tol ||
+        a.bottom <= b.top + tol ||
+        a.top >= b.bottom - tol
+      );
+
+    const tr = toggle.getBoundingClientRect();
+    const tBox = toBox(tr);
+    const fits =
+      tr.width > 0 &&
+      tr.height > 0 &&
+      tr.left >= -1 &&
+      tr.top >= -1 &&
+      tr.right <= vw + 1 &&
+      tr.bottom <= vh + 1;
+
+    const wr = workBtn?.getBoundingClientRect();
+    const overlapsWork = Boolean(wr && wr.width > 0 && overlaps(tBox, toBox(wr)));
+
+    const headerEls = Array.from(
+      document.querySelectorAll('header button, header nav')
+    ).filter((el) => el !== toggle && el !== workBtn && !el.contains(toggle) && !toggle.contains(el));
+    const overlapsHeader = headerEls.some((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && overlaps(tBox, toBox(r));
+    });
+
+    return {
+      visible: tr.width > 0 && tr.height > 0,
+      fits,
+      overlapsWork,
+      overlapsHeader,
+      toggleBox: tBox,
+    };
+  });
+
+  if (!toggleVisible || !toggleLayout.fits) {
+    deviceReport.engineTerminal = {
+      ok: false,
+      toggleVisible,
+      toggleLayout,
+    };
+    return;
+  }
+
+  await tapOrClick(toggleBtn, device);
+  const terminalLoc = page.locator('[data-engine-terminal="true"]');
+  const opened = await terminalLoc
+    .waitFor({ state: 'visible', timeout: 2500 })
+    .then(() => true)
+    .catch(() => false);
+  await page.waitForTimeout(300);
+
+  let layout = { boundsClean: false, horizontalOverflow: true };
+  let closedCleanly = false;
+  let shotTerm = null;
+
+  if (opened) {
+    layout = await inspectDialogLayout(
+      page,
+      's24_08_terminal',
+      report,
+      '[data-engine-terminal="true"]'
+    );
+    shotTerm = path.join(SCREENSHOTS_DIR, 's24_08_terminal.png');
+    await page.screenshot({ path: shotTerm, fullPage: false });
+    deviceReport.screenshots.push(shotTerm);
+
+    const closeBtn = terminalLoc.locator('button[aria-label="Close Engine Terminal"]');
+    if (await closeBtn.isVisible().catch(() => false)) {
+      await tapOrClick(closeBtn, device);
+    }
+    closedCleanly = await terminalLoc
+      .waitFor({ state: 'hidden', timeout: 1000 })
+      .then(() => true)
+      .catch(() => false);
+  }
+
+  deviceReport.engineTerminal = {
+    toggleVisible,
+    toggleLayout,
+    opened,
+    layout,
+    closedCleanly,
+    screenshot: shotTerm,
+    ok:
+      toggleVisible &&
+      toggleLayout.fits &&
+      !toggleLayout.overlapsWork &&
+      !toggleLayout.overlapsHeader &&
+      opened &&
+      layout.boundsClean &&
+      !layout.horizontalOverflow &&
+      closedCleanly,
+  };
+}
+
+/**
+ * Phase 3 Test 4: Deep Links Check (#vinyldeck, #spire) in clean desktop page contexts
+ */
+async function runDesktopDeepLinksAudit(browser, url, report) {
+  const targets = [
+    {
+      hash: 'vinyldeck',
+      verify: async (page) => {
+        const st = await page.evaluate(() => window.__SIGNAL_ZERO__?.getState());
+        const dialogVisible = await page
+          .locator('[role="dialog"]')
+          .first()
+          .isVisible()
+          .catch(() => false);
+        return {
+          selectedProjectId: st?.selectedProjectId ?? null,
+          stageIndex: st?.stageIndex ?? null,
+          dialogVisible,
+          ok: st?.selectedProjectId === 'vinyldeck' && dialogVisible,
+        };
+      },
+    },
+    {
+      hash: 'spire',
+      verify: async (page) => {
+        const st = await page.evaluate(() => window.__SIGNAL_ZERO__?.getState());
+        const foundryVisible = await page
+          .locator('[data-foundry-hall="true"]')
+          .isVisible()
+          .catch(() => false);
+        return {
+          spireOpen: Boolean(st?.spireOpen),
+          stageIndex: st?.stageIndex ?? null,
+          foundryVisible,
+          ok: st?.spireOpen === true && foundryVisible,
+        };
+      },
+    },
+  ];
+
+  const results = {};
+  for (const target of targets) {
+    const context = await browser.newContext({
+      viewport: { width: 1920, height: 1080 },
+      hasTouch: false,
+      isMobile: false,
+    });
+    const page = await context.newPage();
+    const linkErrors = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const msgErr = `deeplink.${target.hash}.console.error: ${msg.text()}`;
+        linkErrors.push(msgErr);
+        report.errors.push(msgErr);
+      }
+    });
+    page.on('pageerror', (err) => {
+      const msgErr = `deeplink.${target.hash}.pageerror: ${err.message}`;
+      linkErrors.push(msgErr);
+      report.errors.push(msgErr);
+    });
+    page.on('requestfailed', (req) => {
+      const msgErr = `deeplink.${target.hash}.requestfailed: ${req.url()} (${req.failure()?.errorText || 'failed'})`;
+      linkErrors.push(msgErr);
+      report.errors.push(msgErr);
+    });
+
+    try {
+      await page.goto(`${url}/#${target.hash}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      });
+      await page.waitForFunction(
+        () => Boolean(window.__SIGNAL_ZERO__?.getState?.()?.assetsReady === true),
+        null,
+        { timeout: 25_000 }
+      );
+
+      const loaderAutoDismissed = await page
+        .waitForFunction(
+          () =>
+            !document.querySelector('[data-enter-sound="true"]') &&
+            !document.querySelector('[aria-label="Portfolio ready to enter"]'),
+          null,
+          { timeout: 1200 }
+        )
+        .then(() => true)
+        .catch(() => false);
+      await page.waitForTimeout(350);
+
+      const verified = await target.verify(page);
+      results[target.hash] = {
+        loaderAutoDismissed,
+        ...verified,
+        errorCount: linkErrors.length,
+        ok: loaderAutoDismissed && verified.ok && linkErrors.length === 0,
+      };
+    } finally {
+      await context.close();
+    }
+  }
+
+  report.deepLinks = {
+    ...results,
+    ok: Object.values(results).every((r) => r.ok === true),
+  };
+}
+
 async function runDeviceAudit(browser, url, device, report) {
   const deviceVideoDir = path.join(VIDEOS_DIR, device.key);
   fs.mkdirSync(deviceVideoDir, { recursive: true });
@@ -1620,6 +2368,7 @@ async function runDeviceAudit(browser, url, device, report) {
     engineFps: 0,
     dpr: 1,
     typography: null,
+    loaderSplitPill: null,
     frostWipe: null,
     mobileSwipeProgress: null,
     stage1Recruiter: null,
@@ -1632,6 +2381,9 @@ async function runDeviceAudit(browser, url, device, report) {
     kinemaDimension: null,
     voxaDimension: null,
     signalZeroShrine: null,
+    stage6Finale: null,
+    engineTerminal: null,
+    gpuTelemetry: null,
     screenshots: [],
     video: null,
   };
@@ -1691,8 +2443,11 @@ async function runDeviceAudit(browser, url, device, report) {
       null,
       { timeout: 25_000 }
     );
-    await page.waitForTimeout(650);
     await page.evaluate(() => document.fonts?.ready);
+
+    // Phase 3 Loader Split Pill Audit (per device before jumps)
+    await runLoaderSplitPillAudit(page, device, deviceReport, report);
+    await page.waitForTimeout(300);
 
     // WebGL & Typography diagnostics
     const canvasDiag = await page.evaluate(() => {
@@ -1874,8 +2629,15 @@ async function runDeviceAudit(browser, url, device, report) {
       await runSignalZeroMetaShrineAudit(page, device, deviceReport, report);
     }
 
-    // 10. Beat 06: Open Frequency Contact Card (t = 0.96)
-    await captureBeat('06_open_frequency', 0.96, 1050, { checkOpenFrequency: true });
+    // 10. Beat 06: Open Frequency Contact Card + Stage 6 "RK" Laser Finale & Replay Check (t = 0.96)
+    await runStage6LaserFinaleAudit(page, device, deviceReport, report);
+
+    // 11. Phase 3 Engine Terminal & GPU Telemetry Drawer Checks
+    if (device.key === 'desktop') {
+      await runDesktopTerminalAndGpuAudit(page, deviceReport, report);
+    } else if (device.key === 's24') {
+      await runS24TerminalAudit(page, device, deviceReport, report);
+    }
 
     if (device.key === 'desktop') {
       await Promise.allSettled(responseByteTasks);
@@ -1943,6 +2705,9 @@ async function main() {
       await runDeviceAudit(browser, url, device, report);
     }
 
+    // Phase 3 Deep Links Audit (#vinyldeck, #spire) on clean Desktop contexts
+    await runDesktopDeepLinksAudit(browser, url, report);
+
     report.aiSlopHits = Array.from(new Set(report.aiSlopHits));
 
     const devList = Object.values(report.devices);
@@ -1966,6 +2731,7 @@ async function main() {
       typographyApplied: Boolean(
         desktop?.typography?.hasBricolage && desktop?.typography?.hasSwitzer
       ),
+      loaderSplitPillOk: devList.every((d) => d.loaderSplitPill?.ok === true),
       allBeatsCanvasNonBlank:
         allBeats.length > 0 && allBeats.every((b) => b.pixels?.nonBlank),
       portalNoWhiteout:
@@ -2022,6 +2788,13 @@ async function main() {
       openFrequencyNoClip: devList.every(
         (d) => d.beats['06_open_frequency']?.layout?.openFrequency?.ok
       ),
+      stage6LaserSignoffVerified: devList.every(
+        (d) => d.stage6Finale?.ok === true
+      ),
+      desktopEngineTerminalVerified: Boolean(desktop?.engineTerminal?.ok),
+      desktopGpuTelemetryVerified: Boolean(desktop?.gpuTelemetry?.ok),
+      s24EngineTerminalVerified: Boolean(s24?.engineTerminal?.ok),
+      deepLinksVerified: Boolean(report.deepLinks?.ok),
       editorialLayoutNoOverlap: allBeats.every((b) => b.layout?.editorialOk !== false),
       noHorizontalOverflow: allBeats.every(
         (b) => b.layout?.horizontalOverflow === false
@@ -2043,6 +2816,35 @@ async function main() {
   } finally {
     await browser.close();
     await stopServerProcess(serverProc);
+  }
+
+  // Pack audit artifacts into %USERPROFILE%\Downloads\signal-zero-v5-audit-bundle.zip
+  const downloadsDir = path.join(os.homedir(), 'Downloads');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const bundleZipPath = path.join(downloadsDir, 'signal-zero-v5-audit-bundle.zip');
+  const psQuote = (p) => `'${p.replace(/'/g, "''")}'`;
+  const archiveInputs = [REPORT_PATH, SCREENSHOTS_DIR, VIDEOS_DIR]
+    .filter((p) => fs.existsSync(p))
+    .map(psQuote)
+    .join(', ');
+  const psCmd = `Compress-Archive -Path ${archiveInputs} -DestinationPath ${psQuote(bundleZipPath)} -Force`;
+  const zipRes = spawnSync(
+    'powershell',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psCmd],
+    {
+      encoding: 'utf8',
+      windowsHide: true,
+    }
+  );
+  if (zipRes.status !== 0 || !fs.existsSync(bundleZipPath)) {
+    console.error(
+      'Failed to create audit bundle zip:',
+      zipRes.stderr || zipRes.stdout || 'Unknown error'
+    );
+    process.exitCode = 1;
+  } else {
+    const zipBytes = fs.statSync(bundleZipPath).size;
+    console.log(`Audit bundle zip created: ${bundleZipPath} (${zipBytes} bytes)`);
   }
 }
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import fullscreenVert from '../shaders/fullscreen.vert.glsl';
 import burnVert from '../shaders/burn.vert.glsl';
 import burnFrag from '../shaders/burn.frag.glsl';
+import type { HandPoseId } from '../timeline/masterTimeline';
 import type { AssetVault } from './AssetVault';
 import { createBlueprintTextures, type BlueprintTextureBundle } from './BlueprintTextures';
 import { HandRigController } from './HandRigController';
@@ -79,6 +80,8 @@ export class Stage3BlueprintBurn {
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerVec2 = new THREE.Vector2();
+  private poseOverride: HandPoseId | null = null;
+  private activePoseName = 'OPEN_PALM_UP';
 
   public currentBurnProgress = 0.14;
 
@@ -322,6 +325,14 @@ export class Stage3BlueprintBurn {
     this.camera.updateProjectionMatrix();
   }
 
+  public setHandPoseOverride(pose: HandPoseId | null): void {
+    this.poseOverride = pose;
+  }
+
+  public getActivePoseName(): string {
+    return this.poseOverride ?? this.handRig?.getCurrentPoseSummary() ?? this.activePoseName;
+  }
+
   public raycastHand(pointerNdcX: number, pointerNdcY: number): boolean {
     if (!this.handRig) return false;
     this.handRig.updateSkeletonMatrices();
@@ -352,8 +363,13 @@ export class Stage3BlueprintBurn {
 
     // 17-bone hand cradling the burning blueprints from below
     if (this.handRig) {
-      const toReach = localT > 0.78 ? (localT - 0.78) / 0.22 : 0;
-      this.handRig.applyBlendedPose('OPEN_PALM_UP', 'TUNNEL_REACH', toReach * 0.35, elapsed, 0, 0.85);
+      if (this.poseOverride) {
+        this.handRig.applyBlendedPose(this.poseOverride, this.poseOverride, 0, elapsed, 0, 0.55);
+      } else {
+        const toReach = localT > 0.78 ? (localT - 0.78) / 0.22 : 0;
+        this.handRig.applyBlendedPose('OPEN_PALM_UP', 'TUNNEL_REACH', toReach * 0.35, elapsed, 0, 0.85);
+      }
+      this.activePoseName = this.handRig.getCurrentPoseSummary();
     }
     this.handGroup.position.y = -1.28 + Math.sin(elapsed * 0.9) * 0.05;
     this.handGroup.rotation.y = pointerNdcX * 0.18 + Math.sin(elapsed * 0.4) * 0.08;

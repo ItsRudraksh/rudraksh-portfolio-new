@@ -1,13 +1,19 @@
+import * as THREE from 'three';
+
 /**
  * Zero-dependency procedural Web Audio API soundscape engine for SIGNAL // ZERO V6.
- * Respects explicit user mute (`userMuted`), unlocks safely from musical shrine
- * interactions, synthesizes the 9.6s VinylDeck groove/scratch engine, Cadence
- * switches, SketchSQL 808 slam, Kinema orbital riser, Meta Shrine glitch pop,
- * and Voxa Web Speech + AnalyserNode formant cadence tracker.
+ * Features a procedural 1.6s stereo impulse-response Convolver reverb, C minor -> Cmaj9
+ * harmonic lock, Stage 3 Poisson ember crackle, laser-etch foley, 4 Citadel HRTF
+ * 3D PannerNodes synced to camera, VinylDeck 9.6s groove/scratch, Cadence switches,
+ * SketchSQL 808 slam, Kinema orbital riser, Meta Shrine pop, and Voxa formant tracker.
  */
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
 }
 
 export class AudioEngine {
@@ -19,27 +25,53 @@ export class AudioEngine {
 
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
+  private convolver: ConvolverNode | null = null;
+  private reverbReturnGain: GainNode | null = null;
 
-  // Stage 1: Frost Crackle
+  // Stage 1: Frost Crackle + Low Glass Groan
   private frostGain: GainNode | null = null;
   private frostFilter: BiquadFilterNode | null = null;
+  private frostGroanGain: GainNode | null = null;
+  private frostGroanFilter: BiquadFilterNode | null = null;
 
-  // Stage 2: Crimson Sub-Drone
+  // Stage 2: Crimson Sub-Drone (C minor)
   private crimsonGain: GainNode | null = null;
   private crimsonFilter: BiquadFilterNode | null = null;
 
-  // Stage 3: Blueprint Ember Hiss
+  // Stage 3: Blueprint Ember Hiss + Poisson Crackle
   private emberGain: GainNode | null = null;
   private emberFilter: BiquadFilterNode | null = null;
+  private emberCrackleCooldown = 0;
 
   // Stage 4: Portal Whoosh
   private portalGain: GainNode | null = null;
   private portalFilter: BiquadFilterNode | null = null;
   private portalOsc: OscillatorNode | null = null;
 
-  // Stage 5-6: Citadel Air Pad
+  // Stage 5-6: Citadel Air Pad (Cmaj9)
   private citadelGain: GainNode | null = null;
   private citadelFilter: BiquadFilterNode | null = null;
+
+  // Stage 6: Laser Etch Foley
+  private laserGain: GainNode | null = null;
+  private laserFilter: BiquadFilterNode | null = null;
+  private laserToneOsc: OscillatorNode | null = null;
+  private laserSparkCooldown = 0;
+
+  // Spatial 3D HRTF PannerNodes & Citadel Motifs
+  private vinylPanner: PannerNode | null = null;
+  private cadencePanner: PannerNode | null = null;
+  private voxaPanner: PannerNode | null = null;
+  private shorelinePanner: PannerNode | null = null;
+  private vinylMotifGain: GainNode | null = null;
+  private cadenceMotifGain: GainNode | null = null;
+  private voxaMotifGain: GainNode | null = null;
+  private shorelineMotifGain: GainNode | null = null;
+  private cadencePingTimer = 0;
+  private cadencePingStep = 0;
+  private readonly listenerPos = new THREE.Vector3();
+  private readonly listenerFwd = new THREE.Vector3();
+  private readonly listenerUp = new THREE.Vector3();
 
   private sources: AudioScheduledSourceNode[] = [];
   private noiseBuffer: AudioBuffer | null = null;
@@ -134,11 +166,17 @@ export class AudioEngine {
       this.pendingVinylStart = false;
       this.stopVinylGroove();
       this.stopVoxa();
-      if (this.ctx && this.masterGain) {
+      if (this.ctx) {
         try {
           const now = this.ctx.currentTime;
-          this.masterGain.gain.cancelScheduledValues(now);
-          this.masterGain.gain.setTargetAtTime(0.0001, now, 0.06);
+          if (this.masterGain) {
+            this.masterGain.gain.cancelScheduledValues(now);
+            this.masterGain.gain.setTargetAtTime(0.0001, now, 0.06);
+          }
+          if (this.laserGain) {
+            this.laserGain.gain.cancelScheduledValues(now);
+            this.laserGain.gain.setTargetAtTime(0.0001, now, 0.02);
+          }
         } catch {
           // Ignore gain automation error on closed context
         }
@@ -163,6 +201,14 @@ export class AudioEngine {
     this.masterGain.connect(this.compressor);
     this.compressor.connect(ctx.destination);
 
+    // 0. Procedural 1.6s Stereo Impulse-Response Convolver Reverb (0 KB external audio)
+    this.convolver = ctx.createConvolver();
+    this.convolver.buffer = this.createStereoReverbIR(ctx, 1.6);
+    this.reverbReturnGain = ctx.createGain();
+    this.reverbReturnGain.gain.value = 0.22;
+    this.convolver.connect(this.reverbReturnGain);
+    this.reverbReturnGain.connect(this.masterGain);
+
     // Pre-generate shared 2.5s textured white/pink noise buffer
     const sampleCount = Math.floor(ctx.sampleRate * 2.5);
     this.noiseBuffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
@@ -178,14 +224,14 @@ export class AudioEngine {
       data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.22) * 0.7));
     }
 
-    // 1. Frost Crackle
+    // 1. Stage 1 Frost Friction (High-Q crystalline hiss 3800-6200Hz + 95Hz glass groan)
     const frostSrc = ctx.createBufferSource();
     frostSrc.buffer = this.noiseBuffer;
     frostSrc.loop = true;
     this.frostFilter = ctx.createBiquadFilter();
     this.frostFilter.type = 'bandpass';
-    this.frostFilter.frequency.value = 2400;
-    this.frostFilter.Q.value = 3.2;
+    this.frostFilter.frequency.value = 3800;
+    this.frostFilter.Q.value = 5.2;
     this.frostGain = ctx.createGain();
     this.frostGain.gain.value = 0;
     frostSrc.connect(this.frostFilter);
@@ -194,29 +240,68 @@ export class AudioEngine {
     frostSrc.start();
     this.sources.push(frostSrc);
 
-    // 2. Crimson Sub-Drone (55Hz + 82.5Hz triangle oscillators)
+    this.frostGroanFilter = ctx.createBiquadFilter();
+    this.frostGroanFilter.type = 'lowpass';
+    this.frostGroanFilter.frequency.value = 120;
+    this.frostGroanFilter.Q.value = 3.6;
+    this.frostGroanGain = ctx.createGain();
+    this.frostGroanGain.gain.value = 0;
+    const groanOscA = ctx.createOscillator();
+    groanOscA.type = 'triangle';
+    groanOscA.frequency.value = 95;
+    const groanOscB = ctx.createOscillator();
+    groanOscB.type = 'sine';
+    groanOscB.frequency.value = 95.8;
+    const groanSubGain = ctx.createGain();
+    groanSubGain.gain.value = 0.65;
+    groanOscA.connect(this.frostGroanFilter);
+    groanOscB.connect(groanSubGain);
+    groanSubGain.connect(this.frostGroanFilter);
+    this.frostGroanFilter.connect(this.frostGroanGain);
+    this.frostGroanGain.connect(this.masterGain);
+    const groanVerbSend = ctx.createGain();
+    groanVerbSend.gain.value = 0.25;
+    this.frostGroanGain.connect(groanVerbSend);
+    groanVerbSend.connect(this.convolver);
+    groanOscA.start();
+    groanOscB.start();
+    this.sources.push(groanOscA, groanOscB);
+
+    // 2. Stage 2 Crimson Sub-Drone — C minor (65.41Hz C2 + 98.00Hz G2 + subtle 155.56Hz Eb3)
     this.crimsonFilter = ctx.createBiquadFilter();
     this.crimsonFilter.type = 'lowpass';
-    this.crimsonFilter.frequency.value = 180;
-    this.crimsonFilter.Q.value = 2.0;
+    this.crimsonFilter.frequency.value = 195;
+    this.crimsonFilter.Q.value = 2.1;
     this.crimsonGain = ctx.createGain();
     this.crimsonGain.gain.value = 0;
 
     const oscA = ctx.createOscillator();
     oscA.type = 'triangle';
-    oscA.frequency.value = 55;
+    oscA.frequency.value = 65.41;
     const oscB = ctx.createOscillator();
     oscB.type = 'triangle';
-    oscB.frequency.value = 82.5;
-    oscB.detune.value = 4;
+    oscB.frequency.value = 98.0;
+    oscB.detune.value = 3.5;
+    const oscC = ctx.createOscillator();
+    oscC.type = 'sine';
+    oscC.frequency.value = 155.56;
+    const oscCUndertone = ctx.createGain();
+    oscCUndertone.gain.value = 0.28;
 
     oscA.connect(this.crimsonFilter);
     oscB.connect(this.crimsonFilter);
+    oscC.connect(oscCUndertone);
+    oscCUndertone.connect(this.crimsonFilter);
     this.crimsonFilter.connect(this.crimsonGain);
     this.crimsonGain.connect(this.masterGain);
+    const crimsonVerbSend = ctx.createGain();
+    crimsonVerbSend.gain.value = 0.28;
+    this.crimsonGain.connect(crimsonVerbSend);
+    crimsonVerbSend.connect(this.convolver);
     oscA.start();
     oscB.start();
-    this.sources.push(oscA, oscB);
+    oscC.start();
+    this.sources.push(oscA, oscB, oscC);
 
     // 3. Blueprint Ember Hiss
     const emberSrc = ctx.createBufferSource();
@@ -235,7 +320,7 @@ export class AudioEngine {
 
     const emberWarm = ctx.createOscillator();
     emberWarm.type = 'sine';
-    emberWarm.frequency.value = 110;
+    emberWarm.frequency.value = 130.81; // C3 lock
     const emberWarmGain = ctx.createGain();
     emberWarmGain.gain.value = 0.08;
 
@@ -262,7 +347,7 @@ export class AudioEngine {
 
     this.portalOsc = ctx.createOscillator();
     this.portalOsc.type = 'sine';
-    this.portalOsc.frequency.value = 68;
+    this.portalOsc.frequency.value = 65.41; // C2 lock
     const portalOscGain = ctx.createGain();
     portalOscGain.gain.value = 0.14;
 
@@ -275,22 +360,22 @@ export class AudioEngine {
     this.portalOsc.start();
     this.sources.push(portalSrc, this.portalOsc);
 
-    // 5. Citadel Air Pad (C3, G3, B3, D4 major-9th harmonic bed + slow LFO sweep)
+    // 5. Citadel Air Pad — Cmaj9 ([130.81, 164.81, 196.0, 246.94, 293.66]) + slow LFO sweep
     this.citadelFilter = ctx.createBiquadFilter();
     this.citadelFilter.type = 'lowpass';
-    this.citadelFilter.frequency.value = 620;
+    this.citadelFilter.frequency.value = 680;
     this.citadelFilter.Q.value = 0.8;
     this.citadelGain = ctx.createGain();
     this.citadelGain.gain.value = 0;
 
-    const padNotes = [130.81, 196.0, 246.94, 293.66];
+    const padNotes = [130.81, 164.81, 196.0, 246.94, 293.66];
     for (let i = 0; i < padNotes.length; i++) {
       const osc = ctx.createOscillator();
       osc.type = i % 2 === 0 ? 'sine' : 'triangle';
       osc.frequency.value = padNotes[i];
-      osc.detune.value = (i - 1.5) * 3.5;
+      osc.detune.value = (i - 2.0) * 3.0;
       const g = ctx.createGain();
-      g.gain.value = 0.16;
+      g.gain.value = 0.13;
       osc.connect(g);
       g.connect(this.citadelFilter);
       osc.start();
@@ -309,8 +394,138 @@ export class AudioEngine {
 
     this.citadelFilter.connect(this.citadelGain);
     this.citadelGain.connect(this.masterGain);
+    const citadelVerbSend = ctx.createGain();
+    citadelVerbSend.gain.value = 0.36;
+    this.citadelGain.connect(citadelVerbSend);
+    citadelVerbSend.connect(this.convolver);
 
-    // 6. VinylDeck Bus
+    // 6. Stage 6 Laser Etch Foley Bus (2100-3500Hz high-Q etch buzz + harmonic core)
+    const laserSrc = ctx.createBufferSource();
+    laserSrc.buffer = this.noiseBuffer;
+    laserSrc.loop = true;
+    this.laserFilter = ctx.createBiquadFilter();
+    this.laserFilter.type = 'bandpass';
+    this.laserFilter.frequency.value = 2600;
+    this.laserFilter.Q.value = 6.8;
+    this.laserGain = ctx.createGain();
+    this.laserGain.gain.value = 0.0001;
+
+    this.laserToneOsc = ctx.createOscillator();
+    this.laserToneOsc.type = 'sawtooth';
+    this.laserToneOsc.frequency.value = 1320;
+    const laserToneFilter = ctx.createBiquadFilter();
+    laserToneFilter.type = 'bandpass';
+    laserToneFilter.frequency.value = 2400;
+    laserToneFilter.Q.value = 3.2;
+    const laserToneGain = ctx.createGain();
+    laserToneGain.gain.value = 0.18;
+
+    const laserModOsc = ctx.createOscillator();
+    laserModOsc.type = 'sine';
+    laserModOsc.frequency.value = 46;
+    const laserModDepth = ctx.createGain();
+    laserModDepth.gain.value = 240;
+    laserModOsc.connect(laserModDepth);
+    laserModDepth.connect(this.laserFilter.frequency);
+
+    laserSrc.connect(this.laserFilter);
+    this.laserFilter.connect(this.laserGain);
+    this.laserToneOsc.connect(laserToneFilter);
+    laserToneFilter.connect(laserToneGain);
+    laserToneGain.connect(this.laserGain);
+    this.laserGain.connect(this.masterGain);
+    const laserVerbSend = ctx.createGain();
+    laserVerbSend.gain.value = 0.24;
+    this.laserGain.connect(laserVerbSend);
+    laserVerbSend.connect(this.convolver);
+    laserSrc.start();
+    this.laserToneOsc.start();
+    laserModOsc.start();
+    this.sources.push(laserSrc, this.laserToneOsc, laserModOsc);
+
+    // 7. Four Spatial 3D HRTF PannerNodes in Citadel
+    this.vinylPanner = this.createCitadelPanner(ctx, -3.2, 0.4, 1.8);
+    this.cadencePanner = this.createCitadelPanner(ctx, 3.0, 0.5, 1.6);
+    this.voxaPanner = this.createCitadelPanner(ctx, 2.9, 0.6, -1.5);
+    this.shorelinePanner = this.createCitadelPanner(ctx, 0.0, -0.4, 6.2);
+
+    // Spatial Motif 1: VinylDeck subtle warm shimmer (C3 + G3 Rhodes shimmer)
+    this.vinylMotifGain = ctx.createGain();
+    this.vinylMotifGain.gain.value = 0.0001;
+    const vinylShimmerA = ctx.createOscillator();
+    vinylShimmerA.type = 'sine';
+    vinylShimmerA.frequency.value = 261.63;
+    const vinylShimmerB = ctx.createOscillator();
+    vinylShimmerB.type = 'triangle';
+    vinylShimmerB.frequency.value = 392.0;
+    const vinylShimmerLp = ctx.createBiquadFilter();
+    vinylShimmerLp.type = 'lowpass';
+    vinylShimmerLp.frequency.value = 620;
+    const vinylSubG = ctx.createGain();
+    vinylSubG.gain.value = 0.35;
+    vinylShimmerA.connect(vinylShimmerLp);
+    vinylShimmerB.connect(vinylSubG);
+    vinylSubG.connect(vinylShimmerLp);
+    vinylShimmerLp.connect(this.vinylMotifGain);
+    this.vinylMotifGain.connect(this.vinylPanner);
+    vinylShimmerA.start();
+    vinylShimmerB.start();
+    this.sources.push(vinylShimmerA, vinylShimmerB);
+
+    // Spatial Motif 2: Cadence Cmaj9 tactile ping motif bus
+    this.cadenceMotifGain = ctx.createGain();
+    this.cadenceMotifGain.gain.value = 0.0001;
+    this.cadenceMotifGain.connect(this.cadencePanner);
+
+    // Spatial Motif 3: Voxa airy Cmaj9 breath motif
+    this.voxaMotifGain = ctx.createGain();
+    this.voxaMotifGain.gain.value = 0.0001;
+    const voxaAirSrc = ctx.createBufferSource();
+    voxaAirSrc.buffer = this.noiseBuffer;
+    voxaAirSrc.loop = true;
+    const voxaAirBp = ctx.createBiquadFilter();
+    voxaAirBp.type = 'bandpass';
+    voxaAirBp.frequency.value = 587.33; // D5 / 9th harmonic breath
+    voxaAirBp.Q.value = 7.5;
+    const voxaBreathOsc = ctx.createOscillator();
+    voxaBreathOsc.type = 'sine';
+    voxaBreathOsc.frequency.value = 659.25; // E5
+    const voxaBreathOscG = ctx.createGain();
+    voxaBreathOscG.gain.value = 0.14;
+    voxaAirSrc.connect(voxaAirBp);
+    voxaAirBp.connect(this.voxaMotifGain);
+    voxaBreathOsc.connect(voxaBreathOscG);
+    voxaBreathOscG.connect(this.voxaMotifGain);
+    this.voxaMotifGain.connect(this.voxaPanner);
+    voxaAirSrc.start();
+    voxaBreathOsc.start();
+    this.sources.push(voxaAirSrc, voxaBreathOsc);
+
+    // Spatial Motif 4: Shoreline gentle band-passed lagoon surf swell
+    this.shorelineMotifGain = ctx.createGain();
+    this.shorelineMotifGain.gain.value = 0.0001;
+    const surfSrc = ctx.createBufferSource();
+    surfSrc.buffer = this.noiseBuffer;
+    surfSrc.loop = true;
+    const surfBp = ctx.createBiquadFilter();
+    surfBp.type = 'bandpass';
+    surfBp.frequency.value = 380;
+    surfBp.Q.value = 0.75;
+    const surfLfo = ctx.createOscillator();
+    surfLfo.type = 'sine';
+    surfLfo.frequency.value = 0.18;
+    const surfLfoGain = ctx.createGain();
+    surfLfoGain.gain.value = 160;
+    surfLfo.connect(surfLfoGain);
+    surfLfoGain.connect(surfBp.frequency);
+    surfSrc.connect(surfBp);
+    surfBp.connect(this.shorelineMotifGain);
+    this.shorelineMotifGain.connect(this.shorelinePanner);
+    surfSrc.start();
+    surfLfo.start();
+    this.sources.push(surfSrc, surfLfo);
+
+    // 8. VinylDeck Bus -> Vinyl HRTF Panner
     this.vinylFilter = ctx.createBiquadFilter();
     this.vinylFilter.type = 'lowpass';
     this.vinylFilter.frequency.value = 5400;
@@ -327,9 +542,9 @@ export class AudioEngine {
     this.vinylFwdGain.connect(this.vinylFilter);
     this.vinylRevGain.connect(this.vinylFilter);
     this.vinylFilter.connect(this.vinylMasterGain);
-    this.vinylMasterGain.connect(this.masterGain);
+    this.vinylMasterGain.connect(this.vinylPanner);
 
-    // 7. Voxa Formant Analyser Bus
+    // 9. Voxa Formant Analyser Bus -> Voxa HRTF Panner
     this.voxaAnalyser = ctx.createAnalyser();
     this.voxaAnalyser.fftSize = 128;
     this.voxaAnalyser.smoothingTimeConstant = 0.72;
@@ -345,12 +560,92 @@ export class AudioEngine {
     this.voxaFormantGain.gain.value = 0.0001;
 
     const voxaAudibleTrim = ctx.createGain();
-    voxaAudibleTrim.gain.value = 0.12;
+    voxaAudibleTrim.gain.value = 0.16;
 
     this.voxaFormantGain.connect(this.voxaFormantFilter);
     this.voxaFormantFilter.connect(this.voxaAnalyser);
     this.voxaAnalyser.connect(voxaAudibleTrim);
-    voxaAudibleTrim.connect(this.masterGain);
+    voxaAudibleTrim.connect(this.voxaPanner);
+  }
+
+  private createStereoReverbIR(ctx: AudioContext, durationSec: number): AudioBuffer {
+    const sr = ctx.sampleRate;
+    const length = Math.floor(sr * durationSec);
+    const buffer = ctx.createBuffer(2, length, sr);
+    const chL = buffer.getChannelData(0);
+    const chR = buffer.getChannelData(1);
+
+    let b0L = 0;
+    let b1L = 0;
+    let b2L = 0;
+    let b0R = 0;
+    let b1R = 0;
+    let b2R = 0;
+
+    for (let i = 0; i < length; i++) {
+      const t = i / sr;
+      const decay = Math.exp(-t * 3.6);
+      const wL = Math.random() * 2 - 1;
+      const wR = Math.random() * 2 - 1;
+
+      b0L = 0.996 * b0L + wL * 0.032;
+      b1L = 0.984 * b1L + wL * 0.034;
+      b2L = 0.948 * b2L + wL * 0.048;
+
+      b0R = 0.996 * b0R + wR * 0.032;
+      b1R = 0.984 * b1R + wR * 0.034;
+      b2R = 0.948 * b2R + wR * 0.048;
+
+      const fadeIn = Math.min(1, t / 0.014);
+      chL[i] = (b0L + b1L + b2L + wL * 0.14) * 0.42 * decay * fadeIn;
+      chR[i] = (b0R + b1R + b2R + wR * 0.14) * 0.42 * decay * fadeIn;
+    }
+
+    // Crisp early architectural reflections
+    const earlyTaps: Array<[number, number, number]> = [
+      [0.014, 0.36, 0.12],
+      [0.027, 0.14, 0.34],
+      [0.043, 0.28, 0.16],
+      [0.068, 0.11, 0.25],
+      [0.095, 0.21, 0.09],
+      [0.128, 0.08, 0.18],
+    ];
+    for (let k = 0; k < earlyTaps.length; k++) {
+      const [tapSec, gainL, gainR] = earlyTaps[k];
+      const idx = Math.floor(tapSec * sr);
+      if (idx + 1 < length) {
+        chL[idx] += gainL;
+        chR[idx] += gainR;
+      }
+    }
+
+    return buffer;
+  }
+
+  private createCitadelPanner(ctx: AudioContext, x: number, y: number, z: number): PannerNode {
+    const panner = ctx.createPanner();
+    panner.panningModel = 'HRTF';
+    panner.distanceModel = 'inverse';
+    panner.refDistance = 2.2;
+    panner.maxDistance = 45;
+    panner.rolloffFactor = 1.15;
+    if ('positionX' in panner && panner.positionX) {
+      panner.positionX.value = x;
+      panner.positionY.value = y;
+      panner.positionZ.value = z;
+    } else {
+      (panner as PannerNode & { setPosition(px: number, py: number, pz: number): void }).setPosition(x, y, z);
+    }
+    if (this.masterGain) {
+      panner.connect(this.masterGain);
+    }
+    if (this.convolver) {
+      const send = ctx.createGain();
+      send.gain.value = 0.18;
+      panner.connect(send);
+      send.connect(this.convolver);
+    }
+    return panner;
   }
 
   /**
@@ -514,7 +809,7 @@ export class AudioEngine {
 
     this.vinylMasterGain.gain.cancelScheduledValues(now);
     this.vinylMasterGain.gain.setValueAtTime(0.0001, now);
-    this.vinylMasterGain.gain.setTargetAtTime(0.48, now, 0.14);
+    this.vinylMasterGain.gain.setTargetAtTime(0.86, now, 0.14);
 
     fwdSrc.start(now);
     revSrc.start(now);
@@ -584,19 +879,19 @@ export class AudioEngine {
     if (absRate < 0.04) {
       this.vinylFwdGain.gain.setTargetAtTime(0.0, now, 0.015);
       this.vinylRevGain.gain.setTargetAtTime(0.0, now, 0.015);
-      this.vinylMasterGain.gain.setTargetAtTime(0.08, now, 0.02);
+      this.vinylMasterGain.gain.setTargetAtTime(0.14, now, 0.02);
     } else if (rateNormalized >= 0) {
       const clampedRate = Math.max(0.08, Math.min(3.5, absRate));
       this.vinylFwdGain.gain.setTargetAtTime(1.0, now, 0.014);
       this.vinylRevGain.gain.setTargetAtTime(0.0, now, 0.014);
       this.vinylFwdSrc.playbackRate.setTargetAtTime(clampedRate, now, 0.016);
-      this.vinylMasterGain.gain.setTargetAtTime(isDragging ? 0.56 : 0.48, now, 0.02);
+      this.vinylMasterGain.gain.setTargetAtTime(isDragging ? 0.96 : 0.86, now, 0.02);
     } else {
       const clampedRate = Math.max(0.1, Math.min(3.5, absRate));
       this.vinylFwdGain.gain.setTargetAtTime(0.0, now, 0.012);
       this.vinylRevGain.gain.setTargetAtTime(1.0, now, 0.012);
       this.vinylRevSrc.playbackRate.setTargetAtTime(clampedRate, now, 0.016);
-      this.vinylMasterGain.gain.setTargetAtTime(0.58, now, 0.02);
+      this.vinylMasterGain.gain.setTargetAtTime(0.98, now, 0.02);
     }
 
     if (isDragging) {
@@ -647,7 +942,8 @@ export class AudioEngine {
   }
 
   /**
-   * 6 subtly distinct tuned mechanical keyboard switch acoustics (180Hz-245Hz thock + click transient).
+   * 6 subtly distinct tuned mechanical keyboard switch acoustics (180Hz-245Hz thock + click transient),
+   * spatialized via the Citadel Cadence HRTF PannerNode.
    */
   public playCadenceKey(keyIndex: number): void {
     if (!this.enabled || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
@@ -656,6 +952,7 @@ export class AudioEngine {
     const startFreq = switchBaseFreqs[idx];
     const endFreq = 68 + idx * 4.5;
     const now = this.ctx.currentTime;
+    const dest: AudioNode = this.cadencePanner ?? this.masterGain;
 
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -663,10 +960,10 @@ export class AudioEngine {
     osc.frequency.setValueAtTime(startFreq, now);
     osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.048);
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.25, now + 0.003);
+    g.gain.linearRampToValueAtTime(0.32, now + 0.003);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.068);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(dest);
     osc.start(now);
     osc.stop(now + 0.075);
 
@@ -679,11 +976,11 @@ export class AudioEngine {
       bp.Q.setValueAtTime(2.6, now);
       const ng = this.ctx.createGain();
       ng.gain.setValueAtTime(0.0001, now);
-      ng.gain.linearRampToValueAtTime(0.18, now + 0.002);
+      ng.gain.linearRampToValueAtTime(0.24, now + 0.002);
       ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
       src.connect(bp);
       bp.connect(ng);
-      ng.connect(this.masterGain);
+      ng.connect(dest);
       src.start(now, Math.random() * 0.9, 0.04);
     }
   }
@@ -999,9 +1296,190 @@ export class AudioEngine {
     return combined;
   }
 
-  public update(progress: number, velocity: number, pointerSpeed: number, burnProgress: number): void {
+  /**
+   * Punchy stage-breach impact: 808 sub-bass drop (110Hz -> 28Hz, 380ms) plus
+   * 6 micro-delayed high-passed C-minor crystalline glass-tinkle grains into stereo reverb.
+   */
+  public playStageBreach(): void {
+    if (!this.enabled || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+
+    // 808 sub-bass drop (110Hz -> 28Hz over 380ms)
+    const sub = this.ctx.createOscillator();
+    const punch = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(110, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.38);
+    punch.type = 'triangle';
+    punch.frequency.setValueAtTime(160, now);
+    punch.frequency.exponentialRampToValueAtTime(42, now + 0.12);
+
+    subGain.gain.setValueAtTime(0.0001, now);
+    subGain.gain.linearRampToValueAtTime(0.42, now + 0.006);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+
+    sub.connect(subGain);
+    punch.connect(subGain);
+    subGain.connect(this.masterGain);
+    sub.start(now);
+    punch.start(now);
+    sub.stop(now + 0.44);
+    punch.stop(now + 0.14);
+
+    // 6 micro-delayed high-passed glass-tinkle grains (12ms..142ms)
+    const delays = [0.012, 0.034, 0.058, 0.084, 0.112, 0.142];
+    const crystalFreqs = [1046.5, 1244.51, 1567.98, 1975.53, 2093.0, 2489.02];
+    const verbSend = this.convolver ? this.ctx.createGain() : null;
+    if (verbSend && this.convolver) {
+      verbSend.gain.value = 0.52;
+      verbSend.connect(this.convolver);
+    }
+
+    for (let i = 0; i < 6; i++) {
+      const t0 = now + delays[i];
+      const osc = this.ctx.createOscillator();
+      const hp = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(crystalFreqs[i], t0);
+      osc.frequency.exponentialRampToValueAtTime(crystalFreqs[i] * 1.03, t0 + 0.09);
+
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(1600, t0);
+
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.068 * (1 - i * 0.08), t0 + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+
+      osc.connect(hp);
+      hp.connect(g);
+      g.connect(this.masterGain);
+      if (verbSend) g.connect(verbSend);
+      osc.start(t0);
+      osc.stop(t0 + 0.155);
+
+      if (this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const nhp = this.ctx.createBiquadFilter();
+        nhp.type = 'highpass';
+        nhp.frequency.setValueAtTime(3400 + i * 380, t0);
+        const ng = this.ctx.createGain();
+        ng.gain.setValueAtTime(0.0001, t0);
+        ng.gain.linearRampToValueAtTime(0.055, t0 + 0.002);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.036);
+        src.connect(nhp);
+        nhp.connect(ng);
+        ng.connect(this.masterGain);
+        if (verbSend) ng.connect(verbSend);
+        src.start(t0, Math.random() * 0.8, 0.042);
+      }
+    }
+  }
+
+  /**
+   * Drives Stage 6 laser-etch buzz (2100-3500Hz high-Q) + electric spark micro-ticks
+   * while the 17-bone hand traces "RK".
+   */
+  public setLaserEtch(active: boolean, speed = 0, pitchNorm = 0.5): void {
+    if (!this.ctx || !this.laserGain || !this.laserFilter || !this.laserToneOsc) return;
+    if (!this.enabled || this.ctx.state !== 'running' || !active) {
+      try {
+        const now = this.ctx.currentTime;
+        this.laserGain.gain.setTargetAtTime(0.0001, now, 0.025);
+      } catch {
+        // Ignore closed context
+      }
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const pNorm = clamp(pitchNorm, 0, 1);
+    const sNorm = clamp(speed, 0, 1);
+    const centerHz = 2100 + pNorm * 1400;
+    this.laserFilter.frequency.setTargetAtTime(centerHz, now, 0.02);
+    this.laserToneOsc.frequency.setTargetAtTime(1080 + pNorm * 660, now, 0.025);
+    this.laserGain.gain.setTargetAtTime(0.065 + sNorm * 0.13, now, 0.02);
+
+    // Subtle electric spark micro-tick
+    if (this.noiseBuffer && this.masterGain && now >= this.laserSparkCooldown && sNorm > 0.08) {
+      this.laserSparkCooldown = now + 0.045 + Math.random() * 0.07;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(4200 + Math.random() * 2400, now);
+      bp.Q.setValueAtTime(6.0, now);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.linearRampToValueAtTime(0.05 + sNorm * 0.06, now + 0.001);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.012);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.masterGain);
+      if (this.convolver) {
+        const send = this.ctx.createGain();
+        send.gain.value = 0.25;
+        ng.connect(send);
+        send.connect(this.convolver);
+      }
+      src.start(now, Math.random() * 1.1, 0.015);
+    }
+  }
+
+  /**
+   * Zero-allocation sync of the Web Audio 3D HRTF Listener to the Three.js Citadel camera.
+   */
+  public syncListenerToCamera(camera: THREE.Camera): void {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    camera.getWorldPosition(this.listenerPos);
+    camera.getWorldDirection(this.listenerFwd);
+    this.listenerUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+
+    const listener = this.ctx.listener;
+    const now = this.ctx.currentTime;
+    if ('positionX' in listener && listener.positionX) {
+      listener.positionX.setTargetAtTime(this.listenerPos.x, now, 0.03);
+      listener.positionY.setTargetAtTime(this.listenerPos.y, now, 0.03);
+      listener.positionZ.setTargetAtTime(this.listenerPos.z, now, 0.03);
+      listener.forwardX.setTargetAtTime(this.listenerFwd.x, now, 0.03);
+      listener.forwardY.setTargetAtTime(this.listenerFwd.y, now, 0.03);
+      listener.forwardZ.setTargetAtTime(this.listenerFwd.z, now, 0.03);
+      listener.upX.setTargetAtTime(this.listenerUp.x, now, 0.03);
+      listener.upY.setTargetAtTime(this.listenerUp.y, now, 0.03);
+      listener.upZ.setTargetAtTime(this.listenerUp.z, now, 0.03);
+    } else if ('setPosition' in listener) {
+      try {
+        const legacy = listener as AudioListener & {
+          setPosition(x: number, y: number, z: number): void;
+          setOrientation(fx: number, fy: number, fz: number, ux: number, uy: number, uz: number): void;
+        };
+        legacy.setPosition(this.listenerPos.x, this.listenerPos.y, this.listenerPos.z);
+        legacy.setOrientation(
+          this.listenerFwd.x,
+          this.listenerFwd.y,
+          this.listenerFwd.z,
+          this.listenerUp.x,
+          this.listenerUp.y,
+          this.listenerUp.z
+        );
+      } catch {
+        // Ignore legacy listener errors
+      }
+    }
+  }
+
+  public update(
+    progress: number,
+    velocity: number,
+    pointerSpeed: number,
+    burnProgress: number,
+    dt = 0.016
+  ): void {
     if (!this.enabled || !this.ctx || !this.graphBuilt || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
+    const safeDt = clamp(dt, 0.001, 0.05);
     const absVel = Math.min(1, Math.abs(velocity));
     const pSpeed = Math.min(1, pointerSpeed);
 
@@ -1012,31 +1490,108 @@ export class AudioEngine {
     const w5 = smoothstep(0.63, 0.71, progress);
 
     if (this.frostGain && this.frostFilter) {
-      this.frostGain.gain.setTargetAtTime(w1 * (0.08 + pSpeed * 0.32 + absVel * 0.15), now, 0.05);
-      this.frostFilter.frequency.setTargetAtTime(1900 + pSpeed * 2400, now, 0.06);
+      this.frostGain.gain.setTargetAtTime(w1 * (0.04 + pSpeed * 0.28 + absVel * 0.12), now, 0.05);
+      this.frostFilter.frequency.setTargetAtTime(3800 + pSpeed * 2400, now, 0.05);
+    }
+
+    if (this.frostGroanGain && this.frostGroanFilter) {
+      this.frostGroanGain.gain.setTargetAtTime(w1 * pSpeed * 0.22, now, 0.06);
+      this.frostGroanFilter.frequency.setTargetAtTime(108 + pSpeed * 42, now, 0.06);
     }
 
     if (this.crimsonGain && this.crimsonFilter) {
-      this.crimsonGain.gain.setTargetAtTime(w2 * 0.38, now, 0.08);
-      this.crimsonFilter.frequency.setTargetAtTime(150 + pSpeed * 90 + absVel * 110, now, 0.08);
+      this.crimsonGain.gain.setTargetAtTime(w2 * 0.36, now, 0.08);
+      this.crimsonFilter.frequency.setTargetAtTime(165 + pSpeed * 95 + absVel * 115, now, 0.08);
     }
 
     if (this.emberGain && this.emberFilter) {
-      const b = Math.max(0.1, Math.min(1, burnProgress));
+      const b = clamp(burnProgress, 0.1, 1);
       this.emberGain.gain.setTargetAtTime(w3 * (0.14 + b * 0.24), now, 0.07);
       this.emberFilter.frequency.setTargetAtTime(1100 + b * 1400, now, 0.08);
+
+      // Stage 3 Poisson-distributed 4ms ember crackle pops
+      if (w3 > 0.15 && this.noiseBuffer && this.masterGain) {
+        if (this.emberCrackleCooldown > 0) {
+          this.emberCrackleCooldown -= safeDt;
+        }
+        const rate = 2 + b * 15;
+        const pFire = 1 - Math.exp(-rate * safeDt);
+        if (this.emberCrackleCooldown <= 0 && Math.random() < pFire) {
+          this.emberCrackleCooldown = 0.025;
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(2400 + Math.random() * 2800, now);
+          bp.Q.setValueAtTime(5.6, now);
+          const ng = this.ctx.createGain();
+          const amp = w3 * (0.08 + b * 0.13) * (0.65 + Math.random() * 0.55);
+          ng.gain.setValueAtTime(0.0001, now);
+          ng.gain.linearRampToValueAtTime(amp, now + 0.0008);
+          ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.005);
+          src.connect(bp);
+          bp.connect(ng);
+          ng.connect(this.masterGain);
+          if (this.convolver) {
+            const send = this.ctx.createGain();
+            send.gain.value = 0.22;
+            ng.connect(send);
+            send.connect(this.convolver);
+          }
+          src.start(now, Math.random() * 1.4, 0.007);
+        }
+      }
     }
 
     if (this.portalGain && this.portalFilter && this.portalOsc) {
-      const portalLocal = Math.max(0, Math.min(1, (progress - 0.52) / 0.14));
+      const portalLocal = clamp((progress - 0.52) / 0.14, 0, 1);
       const sweep = Math.sin(portalLocal * Math.PI);
       this.portalGain.gain.setTargetAtTime(w4 * (0.18 + sweep * 0.34 + absVel * 0.22), now, 0.05);
       this.portalFilter.frequency.setTargetAtTime(140 + sweep * 1620 + absVel * 400, now, 0.05);
-      this.portalOsc.frequency.setTargetAtTime(64 + sweep * 68, now, 0.06);
+      this.portalOsc.frequency.setTargetAtTime(65.41 + sweep * 65.41, now, 0.06);
     }
 
     if (this.citadelGain) {
-      this.citadelGain.gain.setTargetAtTime(w5 * (this.vinylPlaying ? 0.1 : 0.32), now, 0.12);
+      this.citadelGain.gain.setTargetAtTime(w5 * (this.vinylPlaying ? 0.08 : 0.28), now, 0.12);
+    }
+
+    // Spatial 3D Citadel motifs fade down cleanly when progress < 0.65
+    const spatialEnv = progress < 0.65 ? 0 : w5 * smoothstep(0.65, 0.74, progress);
+    const motifScale = this.vinylPlaying ? 0.25 : 1.0;
+    if (this.vinylMotifGain) {
+      this.vinylMotifGain.gain.setTargetAtTime(spatialEnv * 0.055 * motifScale, now, 0.14);
+    }
+    if (this.cadenceMotifGain) {
+      this.cadenceMotifGain.gain.setTargetAtTime(spatialEnv * 0.09 * motifScale, now, 0.14);
+    }
+    if (this.voxaMotifGain) {
+      this.voxaMotifGain.gain.setTargetAtTime(spatialEnv * 0.065 * motifScale, now, 0.14);
+    }
+    if (this.shorelineMotifGain) {
+      this.shorelineMotifGain.gain.setTargetAtTime(spatialEnv * 0.14, now, 0.16);
+    }
+
+    // Subtle spatial Cmaj9 tactile ping from Cadence pavilion
+    if (spatialEnv > 0.18 && this.cadenceMotifGain) {
+      this.cadencePingTimer += safeDt;
+      if (this.cadencePingTimer >= 1.45) {
+        this.cadencePingTimer = 0;
+        const notes = [523.25, 659.25, 783.99, 587.33, 493.88];
+        const freq = notes[this.cadencePingStep++ % notes.length];
+        const osc = this.ctx.createOscillator();
+        const pg = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        pg.gain.setValueAtTime(0.0001, now);
+        pg.gain.linearRampToValueAtTime(0.28, now + 0.005);
+        pg.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+        osc.connect(pg);
+        pg.connect(this.cadenceMotifGain);
+        osc.start(now);
+        osc.stop(now + 0.15);
+      }
+    } else {
+      this.cadencePingTimer = 0;
     }
   }
 
@@ -1053,6 +1608,12 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
     osc.connect(g);
     g.connect(this.masterGain);
+    if (this.convolver) {
+      const send = this.ctx.createGain();
+      send.gain.value = 0.28;
+      g.connect(send);
+      send.connect(this.convolver);
+    }
     osc.start(now);
     osc.stop(now + 0.13);
   }
@@ -1070,6 +1631,12 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
     osc.connect(g);
     g.connect(this.masterGain);
+    if (this.convolver) {
+      const send = this.ctx.createGain();
+      send.gain.value = 0.32;
+      g.connect(send);
+      send.connect(this.convolver);
+    }
     osc.start(now);
     osc.stop(now + 0.19);
   }
@@ -1102,6 +1669,12 @@ export class AudioEngine {
     overtone.connect(gOver);
     g.connect(this.masterGain);
     gOver.connect(this.masterGain);
+    if (this.convolver) {
+      const send = this.ctx.createGain();
+      send.gain.value = 0.42;
+      g.connect(send);
+      send.connect(this.convolver);
+    }
     osc.start(now);
     overtone.start(now);
     osc.stop(now + 0.44);
@@ -1207,5 +1780,11 @@ export class AudioEngine {
     this.vinylReverseBuffer = null;
     this.masterGain = null;
     this.compressor = null;
+    this.convolver = null;
+    this.reverbReturnGain = null;
+    this.vinylPanner = null;
+    this.cadencePanner = null;
+    this.voxaPanner = null;
+    this.shorelinePanner = null;
   }
 }

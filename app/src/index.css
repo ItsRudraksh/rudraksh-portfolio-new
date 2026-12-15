@@ -159,6 +159,18 @@ button,
     inset 0 -1px 0 rgba(0, 0, 0, 0.24);
 }
 
+.blueprint-grid-hairline {
+  background-image:
+    linear-gradient(to right, rgba(31, 184, 133, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(31, 184, 133, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.terminal-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(31, 184, 133, 0.35) transparent;
+}
+
 .signal-glass {
   background: rgba(8, 16, 14, 0.62);
   backdrop-filter: blur(20px) saturate(135%);

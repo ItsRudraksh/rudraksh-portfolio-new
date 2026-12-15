@@ -2,7 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowUpRight, BriefcaseBusiness, Volume2, VolumeX } from 'lucide-react';
+import {
+  ArrowUpRight,
+  BriefcaseBusiness,
+  Terminal,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import {
   Tooltip,
   TooltipContent,
@@ -19,7 +25,9 @@ export interface HudTopBarProps {
   telemetry: EngineTelemetry;
   skyMode?: SkyMode;
   audioEnabled: boolean;
+  terminalOpen?: boolean;
   onToggleAudio: () => void | Promise<void>;
+  onToggleTerminal?: () => void;
   onJumpToStage: (stageIndex: number, instant?: boolean) => void;
   onOpenWorkAndResume?: () => void;
 }
@@ -28,7 +36,9 @@ export function HudTopBar({
   telemetry,
   skyMode,
   audioEnabled,
+  terminalOpen = false,
   onToggleAudio,
+  onToggleTerminal,
   onJumpToStage,
   onOpenWorkAndResume,
 }: HudTopBarProps) {
@@ -60,7 +70,7 @@ export function HudTopBar({
   };
 
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:items-center sm:gap-4 sm:px-6 sm:pt-5">
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-1.5 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:items-center sm:gap-4 sm:px-6 sm:pt-5">
       <div
         aria-hidden="true"
         className={cn(
@@ -76,7 +86,7 @@ export function HudTopBar({
         }}
       />
 
-      {/* Top-Left Frameless Wordmark (+ Compact Mobile Work & Resume pill below wordmark) */}
+      {/* Top-Left Frameless Wordmark (+ Compact Mobile Work & Resume + Terminal pills) */}
       <div className="flex shrink-0 flex-col items-start">
         <button
           type="button"
@@ -104,27 +114,47 @@ export function HudTopBar({
           </span>
         </button>
 
-        {/* Mobile Recruiter Express Pill: strictly under wordmark (ends ~57px, clears 76px StageTitleOverlay) */}
+        {/* Mobile Recruiter Express Pill + Terminal Trigger: strictly under wordmark (ends ~57px, clears 76px StageTitleOverlay) */}
         {!isDesktop && (
-          <button
-            type="button"
-            data-work-resume-btn="true"
-            onClick={handleOpenWork}
-            aria-label="Open Work History and ATS Resume"
-            className={cn(
-              'pointer-events-auto mt-1.5 inline-flex h-6 items-center gap-1 rounded-full border px-2.5 font-mono text-[10.5px] whitespace-nowrap backdrop-blur-xl transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
-              isDaylight
-                ? 'border-[#1FB885]/50 bg-[#06100d]/88 text-[#F3EFE6] shadow-[0_6px_18px_rgba(4,12,10,0.42)]'
-                : 'border-[#1FB885]/40 bg-[#07110e]/80 text-[#F3EFE6] shadow-[0_4px_14px_rgba(0,0,0,0.28)]'
-            )}
-          >
-            <BriefcaseBusiness className="h-3 w-3 shrink-0 text-[#1FB885]" />
-            <span>Work &amp; Resume</span>
-          </button>
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <button
+              type="button"
+              data-work-resume-btn="true"
+              onClick={handleOpenWork}
+              aria-label="Open Work History and ATS Resume"
+              className={cn(
+                'pointer-events-auto inline-flex h-6 items-center gap-1 rounded-full border px-2 font-mono text-[10px] whitespace-nowrap backdrop-blur-xl transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
+                isDaylight
+                  ? 'border-[#1FB885]/50 bg-[#06100d]/88 text-[#F3EFE6] shadow-[0_6px_18px_rgba(4,12,10,0.42)]'
+                  : 'border-[#1FB885]/40 bg-[#07110e]/80 text-[#F3EFE6] shadow-[0_4px_14px_rgba(0,0,0,0.28)]'
+              )}
+            >
+              <BriefcaseBusiness className="h-3 w-3 shrink-0 text-[#1FB885]" />
+              <span>Work &amp; Resume</span>
+            </button>
+
+            <button
+              type="button"
+              data-terminal-toggle="true"
+              onClick={onToggleTerminal}
+              aria-label="Toggle Engine Terminal"
+              aria-pressed={terminalOpen}
+              className={cn(
+                'pointer-events-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full border backdrop-blur-xl transition-[transform,colors,background-color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
+                terminalOpen
+                  ? 'border-[#1FB885]/70 bg-[#1FB885]/22 text-[#1FB885]'
+                  : isDaylight
+                    ? 'border-[#F3EFE6]/25 bg-[#06100d]/88 text-[#DCE6DF]'
+                    : 'border-[#F3EFE6]/16 bg-[#07110e]/80 text-[#9EB3A8] hover:text-[#F3EFE6]'
+              )}
+            >
+              <Terminal className="h-3 w-3" />
+            </button>
+          </div>
         )}
       </div>
 
-      {/* Top-Right Slim Glass Pill: Work & Resume, Citadel, Audio Toggle & Stage Scrubber */}
+      {/* Top-Right Slim Glass Pill: Work & Resume, Citadel, Audio Toggle, Terminal & Stage Scrubber */}
       <div
         className={cn(
           'pointer-events-auto flex items-center gap-1 rounded-full border px-1.5 py-1 backdrop-blur-xl sm:gap-2 sm:px-2',
@@ -170,16 +200,16 @@ export function HudTopBar({
               aria-label={audioEnabled ? 'Mute soundscape' : 'Enable soundscape'}
               aria-pressed={audioEnabled}
               className={cn(
-                'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-[transform,colors,background-color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
+                'flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full border transition-[transform,colors,background-color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
                 audioEnabled
                   ? 'border-[#1FB885]/55 bg-[#1FB885]/18 text-[#1FB885]'
                   : 'border-[#F3EFE6]/14 bg-[#F3EFE6]/5 text-[#9EB3A8] hover:text-[#F3EFE6]'
               )}
             >
               {audioEnabled ? (
-                <Volume2 className="h-3.5 w-3.5" />
+                <Volume2 className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
               ) : (
-                <VolumeX className="h-3.5 w-3.5" />
+                <VolumeX className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
               )}
             </button>
           </TooltipTrigger>
@@ -189,6 +219,34 @@ export function HudTopBar({
             </span>
           </TooltipContent>
         </Tooltip>
+
+        {/* Desktop Engine Terminal Trigger */}
+        {isDesktop && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                data-terminal-toggle="true"
+                onClick={onToggleTerminal}
+                aria-label="Toggle Engine Terminal"
+                aria-pressed={terminalOpen}
+                className={cn(
+                  'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-[transform,colors,background-color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
+                  terminalOpen
+                    ? 'border-[#1FB885]/60 bg-[#1FB885]/20 text-[#1FB885]'
+                    : 'border-[#F3EFE6]/14 bg-[#F3EFE6]/5 text-[#9EB3A8] hover:text-[#F3EFE6]'
+                )}
+              >
+                <Terminal className="h-3.5 w-3.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              <span className="font-mono text-xs">
+                Engine Shell (` / Ctrl+K)
+              </span>
+            </TooltipContent>
+          </Tooltip>
+        )}
 
         <span aria-hidden="true" className="h-3.5 w-px bg-[#F3EFE6]/14" />
 
@@ -224,7 +282,7 @@ export function HudTopBar({
                     aria-label={`Jump to ${stage.label}`}
                     aria-current={isActive ? 'step' : undefined}
                     className={cn(
-                      'relative flex h-7 min-w-[23px] items-center justify-center rounded-full px-0.5 font-mono text-[11px] sm:text-xs tabular-nums transition-[transform,color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] sm:min-w-7 sm:px-2 focus-visible:outline-2 focus-visible:outline-[#1FB885]',
+                      'relative flex h-6 sm:h-7 min-w-[21px] items-center justify-center rounded-full px-0.5 font-mono text-[10.5px] sm:text-xs tabular-nums transition-[transform,color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] sm:min-w-7 sm:px-2 focus-visible:outline-2 focus-visible:outline-[#1FB885]',
                       isActive
                         ? 'text-[#1FB885] font-medium'
                         : 'text-[#9EB3A8] hover:text-[#F3EFE6]'

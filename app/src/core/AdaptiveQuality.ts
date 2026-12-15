@@ -27,6 +27,7 @@ export class AdaptiveQuality {
   private emaFrameMs = 16.6;
   private dpr: number;
   private cooldown = 0;
+  private downscaleCount = 0;
 
   constructor() {
     this.tier = detectDeviceTier();
@@ -58,31 +59,33 @@ export class AdaptiveQuality {
       if (this.emaFrameMs > 20.5 && this.dpr > 0.75) {
         this.dpr = Math.max(0.75, +(this.dpr - 0.12).toFixed(2));
         renderer.setPixelRatio(this.dpr);
+        this.downscaleCount++;
         this.cooldown = 0.6;
         return true;
       }
-      if (this.emaFrameMs < 11.5 && this.dpr < 1.0) {
+      if (this.emaFrameMs <= 16.4 && this.dpr < 1.0) {
         this.dpr = Math.min(1.0, +(this.dpr + 0.12).toFixed(2));
         renderer.setPixelRatio(this.dpr);
-        this.cooldown = 1.5;
+        this.cooldown = this.downscaleCount > 1 ? 15.0 : 4.0;
         return true;
       }
       return false;
     }
 
     const minDpr = 0.72;
-    if (this.emaFrameMs > 17.4 && this.dpr > minDpr) {
-      this.dpr = Math.max(minDpr, +(this.dpr - 0.28).toFixed(2));
+    if (this.emaFrameMs > 17.6 && this.dpr > minDpr) {
+      this.dpr = Math.max(minDpr, +(this.dpr - 0.22).toFixed(2));
       renderer.setPixelRatio(this.dpr);
+      this.downscaleCount++;
       this.cooldown = 0.45;
       return true;
     }
 
-    if (this.emaFrameMs < 11.0 && this.dpr < this.maxDpr) {
-      const step = this.dpr < 1.0 ? 0.1 : 0.25;
-      this.dpr = Math.min(this.maxDpr, +(this.dpr + step).toFixed(2));
+    const recoverThreshold = this.downscaleCount === 0 ? 16.85 : 15.6;
+    if (this.emaFrameMs <= recoverThreshold && this.dpr < this.maxDpr) {
+      this.dpr = Math.min(this.maxDpr, +(this.dpr + 0.14).toFixed(2));
       renderer.setPixelRatio(this.dpr);
-      this.cooldown = 2.0;
+      this.cooldown = this.downscaleCount > 1 ? 16.0 : 4.0;
       return true;
     }
 

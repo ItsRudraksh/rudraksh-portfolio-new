@@ -10,7 +10,8 @@ export type HandPoseId =
   | 'TYPING_PRESS'
   | 'HAND_SLAM'
   | 'SCOOP_LAUNCH'
-  | 'MIDDLE_FINGER';
+  | 'MIDDLE_FINGER'
+  | 'SIGN_INDEX';
 
 export type CopyAnchorZone =
   | 'top-left'

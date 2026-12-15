@@ -165,6 +165,37 @@ export interface ScreenAnchorPoint {
   visible: boolean;
 }
 
+export interface ScreenNdcRect {
+  centerX: number;
+  centerY: number;
+  halfWidth: number;
+  halfHeight: number;
+  visible: boolean;
+}
+
+export interface EngineBenchmarkResult {
+  durationMs: number;
+  frames: number;
+  avgFps: number;
+  onePercentLowFps: number;
+  avgDrawCalls: number;
+  avgTriangles: number;
+  tier: 0 | 1;
+  dpr: number;
+}
+
+export interface GpuDiagnosticsSnapshot {
+  fps: number;
+  frameTimeMs: number;
+  frameTimesMs: number[];
+  drawCalls: number;
+  triangles: number;
+  dpr: number;
+  tier: 0 | 1;
+  activeHandPose: string;
+  xrayLocked: boolean;
+}
+
 export interface KinemaFilmItem {
   id: string;
   title: string;
@@ -190,6 +221,11 @@ export interface EngineTelemetry {
   skyMode: SkyMode;
   cursorMode: CursorMode;
   xrayActive?: boolean;
+  xrayLocked?: boolean;
+  activeHandPose?: string;
+  handPoseOverride?: string | null;
+  stage6SignProgress?: number;
+  stage6SignComplete?: boolean;
   audioEnabled: boolean;
   metaShrineActive: boolean;
   vinyldeckFlipped: boolean;
@@ -219,6 +255,13 @@ export interface SignalZeroEngineAPI {
   setVoxaPulse: (amplitude: number, active: boolean) => void;
   selectKinemaFilm: (filmId: string | null) => void;
   dismissMetaShrine: (openArchitectureInspector?: boolean) => void;
+  replayFinaleSign: () => void;
+  setFinaleSignoffRect: (rect: ScreenNdcRect | null) => void;
+  toggleXray: (force?: boolean) => boolean;
+  setHandPoseOverride: (pose: string | null) => void;
+  runBenchmark: () => Promise<EngineBenchmarkResult>;
+  getGpuDiagnostics: () => GpuDiagnosticsSnapshot;
+  unlockAudioFromLoader: (enableSound: boolean) => Promise<boolean>;
   setAudioEnabled: (enabled: boolean) => Promise<boolean>;
   isAudioEnabled: () => boolean;
   getTelemetry: () => EngineTelemetry;

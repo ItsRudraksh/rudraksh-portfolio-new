@@ -11,9 +11,17 @@ export {
   type DiegeticInspectorProps,
 } from './DiegeticInspector';
 export {
+  EngineTerminal,
+  type EngineTerminalProps,
+} from './EngineTerminal';
+export {
   FoundryHallModal,
   type FoundryHallModalProps,
 } from './FoundryHallModal';
+export {
+  GpuTelemetryDrawer,
+  type GpuTelemetryDrawerProps,
+} from './GpuTelemetryDrawer';
 export {
   SketchSqlChamber,
   type SketchSqlChamberProps,
