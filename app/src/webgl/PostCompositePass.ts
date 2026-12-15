@@ -14,8 +14,8 @@ import compositeFrag from '../shaders/composite.frag.glsl';
 
 /**
  * Selective HDR post-processing composite pipeline powered by pmndrs/postprocessing.
- * Blends adjacent stage FBOs in linear HDR space, applies radial breach aberration,
- * sunlit whiteout flashes, and runs mipmap HDR Bloom, Vignette, Film Grain, and ACES Filmic.
+ * Blends adjacent stage FBOs in linear HDR space, applies radial breach aberration
+ * & exposure scaling, then runs mipmap HDR Bloom, Vignette, Film Grain, and ACES Filmic.
  */
 export class PostCompositePass {
   private readonly scene = new THREE.Scene();
@@ -49,7 +49,6 @@ export class PostCompositePass {
         uWarpAberration: { value: 0 },
         uExposure: { value: 1.08 },
         uOpticalPulse: { value: 0 },
-        uWhiteout: { value: 0 },
       },
       vertexShader: fullscreenVert,
       fragmentShader: compositeFrag,
@@ -113,8 +112,7 @@ export class PostCompositePass {
     vignetteStrength: number,
     warpAberration: number,
     exposure: number,
-    opticalPulse = 0,
-    whiteout = 0
+    opticalPulse = 0
   ): void {
     this.material.uniforms.tStageA.value = texA;
     this.material.uniforms.tStageB.value = texB;
@@ -122,7 +120,6 @@ export class PostCompositePass {
     this.material.uniforms.uWarpAberration.value = warpAberration;
     this.material.uniforms.uExposure.value = exposure;
     this.material.uniforms.uOpticalPulse.value = opticalPulse;
-    this.material.uniforms.uWhiteout.value = whiteout;
 
     this.vignetteEffect.darkness = vignetteStrength;
 

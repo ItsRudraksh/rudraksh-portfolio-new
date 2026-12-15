@@ -90,7 +90,7 @@ export const SIGNAL_ZERO_STAGES: StageDescriptor[] = [
     label: 'Act I · Behind the Glass',
     title: 'Rudraksh Kapoor',
     subtitle: 'Software, interfaces, and 3D systems built to feel physical.',
-    cue: 'Wipe the glass or scroll',
+    cue: 'Trace the frost or scroll',
     range: [0.0, 0.16],
     anchorProgress: 0.02,
     defaultCursor: 'wipe_frost',
@@ -98,48 +98,48 @@ export const SIGNAL_ZERO_STAGES: StageDescriptor[] = [
   {
     index: 1,
     id: 'crimson-refraction',
-    label: 'Act II · Through the Prism',
+    label: 'Act II · The Fracture',
     title: 'Built past the surface.',
     subtitle:
       'From Rust desktop audio and 3D keyboards to real-time voice AI and audit dashboards.',
-    range: [0.16, 0.33],
-    anchorProgress: 0.24,
+    range: [0.16, 0.36],
+    anchorProgress: 0.25,
     defaultCursor: 'grab_glass',
   },
   {
     index: 2,
     id: 'blueprint-burn',
-    label: 'Act III · The Drafting Bay',
+    label: 'Act III · The Forge',
     title: 'Six systems. Real constraints.',
     subtitle: 'Shipped code across Rust, TypeScript, Python, Java, and WebGL.',
-    range: [0.33, 0.52],
-    anchorProgress: 0.42,
+    range: [0.36, 0.54],
+    anchorProgress: 0.45,
     defaultCursor: 'burn_ignite',
   },
   {
     index: 3,
     id: 'portal-breach',
-    label: 'Act IV · Into Daylight',
+    label: 'Act IV · Signal Tunnel',
     title: 'Step onto the island.',
     subtitle: 'Every pavilion is a live project. The center spire holds the work log.',
-    range: [0.52, 0.66],
-    anchorProgress: 0.59,
+    range: [0.54, 0.68],
+    anchorProgress: 0.60,
     defaultCursor: 'enter_portal',
   },
   {
     index: 4,
     id: 'citadel-world',
     label: 'Act V · The Living Citadel',
-    title: 'The Workshop Island',
+    title: 'Workshop Island',
     subtitle: 'Click any pavilion to inspect, tap the water, or enter the Spire.',
-    range: [0.66, 0.88],
+    range: [0.68, 0.88],
     anchorProgress: 0.78,
     defaultCursor: 'drag_pan',
   },
   {
     index: 5,
     id: 'open-frequency',
-    label: 'Act VI · Golden Hour',
+    label: 'Act VI · Open Frequency',
     title: "Let's build something concrete.",
     subtitle:
       'Currently at Sarv Bio Labs. Previously Waterr AI. Open to software, frontend, and creative engineering roles.',
@@ -165,19 +165,12 @@ export interface ScreenAnchorPoint {
   visible: boolean;
 }
 
-export type ActiveGatePrompt = 'gate1' | 'gate2' | 'gate3' | null;
-
 export interface EngineTelemetry {
   progress: number;
   targetProgress: number;
   velocity: number;
   stageIndex: number;
   meltRatio: number;
-  gate1Done: boolean;
-  gate2Charge: number;
-  gate2Broken: boolean;
-  gate3Charge: number;
-  activeGatePrompt: ActiveGatePrompt;
   fps: number;
   dpr: number;
   hoveredProjectId: string | null;
@@ -199,10 +192,6 @@ export interface SignalZeroEngineAPI {
   setSpireOpen: (open: boolean) => void;
   setSkyMode: (mode: SkyMode | null) => void;
   triggerPavilionToy: (projectId: string) => void;
-  panCitadel: (dx: number, dy: number) => void;
-  zoomCitadel: (delta: number) => void;
-  resetCitadelView: () => void;
-  setGateHold: (active: boolean) => void;
   setAudioEnabled: (enabled: boolean) => Promise<boolean>;
   isAudioEnabled: () => boolean;
   getTelemetry: () => EngineTelemetry;

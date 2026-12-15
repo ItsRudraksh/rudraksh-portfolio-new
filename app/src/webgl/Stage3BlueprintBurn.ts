@@ -4,7 +4,7 @@ import burnVert from '../shaders/burn.vert.glsl';
 import burnFrag from '../shaders/burn.frag.glsl';
 import type { AssetVault } from './AssetVault';
 import { createBlueprintTextures, type BlueprintTextureBundle } from './BlueprintTextures';
-import type { WorldNarrativeText } from './TextPass';
+import { HandRigController } from './HandRigController';
 
 function createFallbackNoiseLut(): THREE.DataTexture {
   const size = 64;
@@ -37,21 +37,21 @@ interface PlateSpec {
 }
 
 const PLATE_SPECS: PlateSpec[] = [
-  { pos: [-2.68, 0.92, 0.35], rot: [0.16, 0.38, -0.14], scale: 0.88, burnOffset: -0.04, seed: 0.11, texIndex: 0 },
-  { pos: [2.72, 1.08, 0.15], rot: [0.14, -0.42, 0.12], scale: 0.94, burnOffset: 0.02, seed: 0.27, texIndex: 1 },
-  { pos: [-2.35, -0.72, 0.78], rot: [-0.14, 0.32, 0.14], scale: 0.88, burnOffset: 0.04, seed: 0.43, texIndex: 2 },
-  { pos: [2.45, -0.95, 0.78], rot: [-0.18, -0.36, -0.15], scale: 0.92, burnOffset: -0.02, seed: 0.59, texIndex: 3 },
-  { pos: [0.05, 1.78, -1.2], rot: [0.24, 0.06, -0.06], scale: 1.02, burnOffset: 0.01, seed: 0.71, texIndex: 4 },
-  { pos: [-3.65, 0.32, -1.75], rot: [0.08, 0.54, 0.09], scale: 1.04, burnOffset: -0.05, seed: 0.83, texIndex: 5 },
-  { pos: [3.68, 0.05, -1.85], rot: [0.1, -0.54, -0.08], scale: 1.08, burnOffset: 0.05, seed: 0.94, texIndex: 6 },
-  { pos: [0.18, -1.58, -1.35], rot: [-0.24, -0.12, 0.06], scale: 0.92, burnOffset: -0.01, seed: 0.37, texIndex: 7 },
+  { pos: [-2.18, 0.78, 0.35], rot: [0.16, 0.38, -0.14], scale: 0.9, burnOffset: -0.04, seed: 0.11, texIndex: 0 },
+  { pos: [2.48, 1.05, 0.15], rot: [0.14, -0.42, 0.12], scale: 0.98, burnOffset: 0.02, seed: 0.27, texIndex: 1 },
+  { pos: [-1.52, -0.04, 0.88], rot: [-0.14, 0.32, 0.14], scale: 0.88, burnOffset: 0.04, seed: 0.43, texIndex: 2 },
+  { pos: [2.15, -0.68, 0.85], rot: [-0.18, -0.36, -0.15], scale: 0.94, burnOffset: -0.02, seed: 0.59, texIndex: 3 },
+  { pos: [0.05, 1.54, -1.2], rot: [0.24, 0.06, -0.06], scale: 1.04, burnOffset: 0.01, seed: 0.71, texIndex: 4 },
+  { pos: [-3.45, 0.52, -1.75], rot: [0.08, 0.54, 0.09], scale: 1.08, burnOffset: -0.05, seed: 0.83, texIndex: 5 },
+  { pos: [3.48, 0.08, -1.85], rot: [0.1, -0.54, -0.08], scale: 1.12, burnOffset: 0.05, seed: 0.94, texIndex: 6 },
+  { pos: [0.42, -0.78, -1.35], rot: [-0.24, -0.12, 0.06], scale: 0.94, burnOffset: -0.01, seed: 0.37, texIndex: 7 },
 ];
 
 /**
- * Stage 3 — Blueprint Burn (t: 0.33 -> 0.52)
- * Obsidian-emerald chamber with 8 unique architectural engineering plates
- * consumed by FBM burn.frag.glsl (early discard + HDR ember frontier) and
- * 2,500 GPU-instanced rising ember sparks (1 draw call, zero per-frame CPU loop).
+ * Stage 3 — The Forge / Blueprint Burn (t: 0.36 -> 0.54)
+ * Obsidian chamber where the 17-bone protagonist hand cradles 8 burning
+ * architectural plates (OPEN_PALM_UP) lit by molten amber (#E8832A) and
+ * 2,500 GPU-instanced rising ember sparks on a pure slow forward Z-glide.
  */
 export class Stage3BlueprintBurn {
   private readonly scene = new THREE.Scene();
@@ -66,6 +66,10 @@ export class Stage3BlueprintBurn {
   private readonly plateMeshes: THREE.Mesh[] = [];
   private readonly plateMaterials: THREE.ShaderMaterial[] = [];
 
+  private readonly handGroup = new THREE.Group();
+  private readonly handPbrMat: THREE.MeshStandardMaterial;
+  private handRig: HandRigController | null = null;
+
   private readonly emberCount = 2500;
   private readonly emberGeo: THREE.InstancedBufferGeometry;
   private readonly emberMat: THREE.ShaderMaterial;
@@ -73,7 +77,7 @@ export class Stage3BlueprintBurn {
   public currentBurnProgress = 0.14;
 
   constructor(renderer: THREE.WebGLRenderer) {
-    this.scene.background = new THREE.Color('#050A08');
+    this.scene.background = new THREE.Color('#060D0B');
 
     this.backdropMat = new THREE.ShaderMaterial({
       toneMapped: false,
@@ -92,11 +96,11 @@ export class Stage3BlueprintBurn {
         void main() {
           vec2 d = (vUv - 0.5) * vec2(1.45, 1.0);
           float r = length(d);
-          float emeraldAura = exp(-r * r * 3.2);
-          float warmHaze = exp(-length((vUv - vec2(0.5, 0.35)) * vec2(1.1, 1.4)) * 2.8) * uBurnProgress;
-          vec3 col = vec3(0.004, 0.011, 0.009)
-                   + vec3(0.014, 0.14, 0.095) * emeraldAura
-                   + vec3(0.18, 0.045, 0.01) * warmHaze * 0.45;
+          float emeraldAura = exp(-r * r * 3.4);
+          float warmHaze = exp(-length((vUv - vec2(0.5, 0.28)) * vec2(1.0, 1.35)) * 2.5) * uBurnProgress;
+          vec3 col = vec3(0.012, 0.024, 0.02)
+                   + vec3(0.018, 0.12, 0.088) * emeraldAura
+                   + vec3(0.26, 0.095, 0.022) * warmHaze * 0.55;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -105,6 +109,25 @@ export class Stage3BlueprintBurn {
     backdropQuad.frustumCulled = false;
     backdropQuad.renderOrder = -10;
     this.scene.add(backdropQuad);
+
+    // Molten amber forge lighting for the cradling hand
+    const forgeHemi = new THREE.HemisphereLight(0xf3efe6, 0x060d0b, 0.35);
+    const amberKey = new THREE.PointLight(0xe8832a, 18.0, 14, 1.4);
+    amberKey.position.set(0.0, 0.5, 2.2);
+    const emeraldRim = new THREE.DirectionalLight(0x1fb885, 1.2);
+    emeraldRim.position.set(-2.5, 1.5, -2.5);
+    this.scene.add(forgeHemi, amberKey, emeraldRim);
+
+    this.handPbrMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#1B1D1B'),
+      metalness: 0.32,
+      roughness: 0.24,
+      envMapIntensity: 1.35,
+      emissive: new THREE.Color('#421B05'),
+      emissiveIntensity: 0.32,
+    });
+    this.handGroup.position.set(0, -1.28, 1.15);
+    this.scene.add(this.handGroup);
 
     this.fallbackNoiseLut = createFallbackNoiseLut();
     this.blueprintBundle = createBlueprintTextures(renderer);
@@ -136,7 +159,7 @@ export class Stage3BlueprintBurn {
       this.plateMaterials.push(mat);
     }
 
-    // 2,500 GPU-instanced rising ember sparks (1 draw call, zero CPU per-frame update)
+    // 2,500 GPU-instanced rising ember sparks
     const quadPositions = new Float32Array([
       -0.5, -0.5, 0,
        0.5, -0.5, 0,
@@ -242,11 +265,11 @@ export class Stage3BlueprintBurn {
           float flicker = 0.75 + 0.25 * sin(uTime * 11.0 + vSeed * 43.0);
           float fade = smoothstep(0.0, 0.12, vLife) * (1.0 - smoothstep(0.72, 1.0, vLife));
 
-          vec3 outerEmber = vec3(1.0, 0.35, 0.08) * 2.2;
-          vec3 hotCore = vec3(1.0, 0.88, 0.45) * 3.0;
+          vec3 outerEmber = vec3(0.91, 0.48, 0.15) * 2.1;
+          vec3 hotCore = vec3(1.0, 0.88, 0.55) * 2.8;
           vec3 col = mix(outerEmber, hotCore, smoothstep(0.35, 0.0, r2));
 
-          float alpha = core * flicker * fade * clamp(uIntensity, 0.45, 1.5);
+          float alpha = core * flicker * fade * clamp(uIntensity, 0.45, 1.45);
           gl_FragColor = vec4(col * alpha, alpha);
         }
       `,
@@ -256,14 +279,22 @@ export class Stage3BlueprintBurn {
     embers.frustumCulled = false;
     this.scene.add(embers);
 
-    this.camera.position.set(0, 0, 5.6);
+    this.camera.position.set(0, 0, 5.7);
   }
 
   public attachAssets(vault: AssetVault): void {
+    if (vault.envMaps.studio) {
+      this.scene.environment = vault.envMaps.studio;
+      this.scene.environmentIntensity = 0.85;
+    }
     if (vault.textures.noiseFbmLut) {
       for (const mat of this.plateMaterials) {
         mat.uniforms.tNoiseLut.value = vault.textures.noiseFbmLut;
       }
+    }
+    if (vault.models.loaderHandMonolith && !this.handRig) {
+      this.handRig = new HandRigController(vault.models.loaderHandMonolith, this.handPbrMat, 2.35);
+      this.handGroup.add(this.handRig.root);
     }
   }
 
@@ -274,7 +305,6 @@ export class Stage3BlueprintBurn {
   public resize(width: number, height: number, _dpr: number): void {
     const aspect = width / Math.max(height, 1);
     this.camera.aspect = aspect;
-    // Pull back slightly on narrow portrait screens so burning plates frame cleanly
     this.camera.fov = aspect < 0.85 ? 58 : 46;
     this.camera.updateProjectionMatrix();
   }
@@ -286,16 +316,23 @@ export class Stage3BlueprintBurn {
     elapsed: number,
     _dt: number,
     pointerNdcX: number,
-    pointerNdcY: number,
-    narrativeText?: WorldNarrativeText
+    pointerNdcY: number
   ): void {
-    // Mid-burn around t = 0.42..0.44
-    const localT = Math.max(0, Math.min(1, (progress - 0.33) / 0.19));
-    const burnBase = 0.13 + localT * 0.65;
+    // Synced to masterTimeline Beat 04 [0.36 -> 0.54]
+    const localT = Math.max(0, Math.min(1, (progress - 0.36) / 0.18));
+    const burnBase = 0.14 + localT * 0.68;
     this.currentBurnProgress = burnBase;
 
     this.backdropMat.uniforms.uTime.value = elapsed;
     this.backdropMat.uniforms.uBurnProgress.value = burnBase;
+
+    // 17-bone hand cradling the burning blueprints from below
+    if (this.handRig) {
+      const toReach = localT > 0.78 ? (localT - 0.78) / 0.22 : 0;
+      this.handRig.applyBlendedPose('OPEN_PALM_UP', 'TUNNEL_REACH', toReach * 0.35, elapsed, 0, 0.85);
+    }
+    this.handGroup.position.y = -1.28 + Math.sin(elapsed * 0.9) * 0.05;
+    this.handGroup.rotation.y = pointerNdcX * 0.18 + Math.sin(elapsed * 0.4) * 0.08;
 
     for (let i = 0; i < this.plateMeshes.length; i++) {
       const spec = PLATE_SPECS[i];
@@ -312,16 +349,13 @@ export class Stage3BlueprintBurn {
 
     this.emberMat.uniforms.uTime.value = elapsed;
     this.emberMat.uniforms.uBurnProgress.value = burnBase;
-    this.emberMat.uniforms.uIntensity.value = 0.68 + burnBase * 0.82;
+    this.emberMat.uniforms.uIntensity.value = 0.7 + burnBase * 0.8;
 
-    this.camera.position.x = pointerNdcX * 0.28;
-    this.camera.position.y = pointerNdcY * 0.18;
-    this.camera.position.z = 5.6 - localT * 0.7;
-    this.camera.lookAt(0, 0, 0);
-
-    if (narrativeText && narrativeText.mesh.parent !== this.scene) {
-      this.scene.add(narrativeText.mesh);
-    }
+    // Pure slow forward Z-glide
+    this.camera.position.x = pointerNdcX * 0.22;
+    this.camera.position.y = pointerNdcY * 0.14;
+    this.camera.position.z = 5.7 - localT * 0.85;
+    this.camera.lookAt(0, -0.04, 0);
 
     renderer.setRenderTarget(outputTarget);
     renderer.clear();
@@ -332,6 +366,7 @@ export class Stage3BlueprintBurn {
     this.quadGeo.dispose();
     this.plateGeo.dispose();
     this.backdropMat.dispose();
+    this.handPbrMat.dispose();
     this.fallbackNoiseLut.dispose();
     this.blueprintBundle.dispose();
     for (const mat of this.plateMaterials) {

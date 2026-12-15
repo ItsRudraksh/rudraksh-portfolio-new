@@ -47,7 +47,7 @@ export function LoaderOverlay({ assetsReady, loadProgress }: LoaderOverlayProps)
       aria-hidden={assetsReady}
       aria-label={`Loading portfolio: ${normalized}%`}
       className={cn(
-        'fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050A08] px-6 text-[#F4F8F5]',
+        'fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050A08] px-6 text-[#F3EFE6]',
         assetsReady ? 'pointer-events-none' : 'pointer-events-auto'
       )}
     >
@@ -68,12 +68,12 @@ export function LoaderOverlay({ assetsReady, loadProgress }: LoaderOverlayProps)
       />
 
       <div className="relative z-10 flex w-full max-w-md flex-col items-center text-center">
-        <span className="mb-3 inline-flex items-center gap-2 rounded-full border border-[#10E080]/25 bg-[#10E080]/10 px-3 py-1 font-mono text-xs tracking-[0.02em] text-[#10E080]">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#10E080] animate-pulse motion-reduce:animate-none" />
+        <span className="mb-3 inline-flex items-center gap-2 rounded-full border border-[#1FB885]/25 bg-[#1FB885]/10 px-3 py-1 font-mono text-xs tracking-[0.02em] text-[#1FB885]">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#1FB885] animate-pulse motion-reduce:animate-none" />
           Ambala, India · WebGL2
         </span>
 
-        <h1 className="font-display text-3xl sm:text-5xl font-bold text-[#F4F8F5]">
+        <h1 className="font-display text-3xl sm:text-5xl font-bold text-[#F3EFE6]">
           Rudraksh Kapoor
         </h1>
 
@@ -84,15 +84,15 @@ export function LoaderOverlay({ assetsReady, loadProgress }: LoaderOverlayProps)
         {/* GPU-composited scaleX progress bar */}
         <div className="mt-8 h-px w-52 sm:w-64 overflow-hidden bg-white/15">
           <div
-            className="h-full w-full origin-left bg-[#10E080] transition-transform duration-200 ease-out"
+            className="h-full w-full origin-left bg-[#1FB885] transition-transform duration-200 ease-out"
             style={{ transform: `scaleX(${normalized / 100})` }}
           />
         </div>
 
-        <div className="mt-4 flex items-baseline gap-1 font-mono text-2xl sm:text-3xl font-medium text-[#10E080] tabular-nums">
+        <div className="mt-4 flex items-baseline gap-1 font-mono text-2xl sm:text-3xl font-medium text-[#1FB885] tabular-nums">
           <NumberTicker
             value={normalized}
-            className="font-mono text-2xl sm:text-3xl font-medium text-[#10E080] dark:text-[#10E080]"
+            className="font-mono text-2xl sm:text-3xl font-medium text-[#1FB885] dark:text-[#1FB885]"
           />
           <span className="text-sm text-[#9AB0A4]">%</span>
         </div>

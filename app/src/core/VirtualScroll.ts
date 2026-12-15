@@ -1,13 +1,16 @@
+import { getScrollPaceMultiplier } from '../timeline/masterTimeline';
+
 /**
  * Frame-rate-independent Virtual Scroll engine for 60Hz / 120Hz displays.
- * Drives normalized timeline t in [0.0, 1.0] + signed velocity for shaders.
+ * Drives normalized timeline t in [0.0, 1.0] + signed velocity for shaders,
+ * modulated by per-beat vh pacing weights from masterTimeline.ts.
  */
 export class VirtualScroll {
   public target = 0;
   public current = 0;
   public velocity = 0;
-  private readonly lambda = 6.2;
-  private readonly sensitivity = 0.00020;
+  private readonly lambda = 6.4;
+  private readonly sensitivity = 0.00019;
   private touchStartY = 0;
   private touchInsideScrollable = false;
 
@@ -39,7 +42,8 @@ export class VirtualScroll {
     if (this.isInsideScrollableUI(e.target)) return;
     e.preventDefault();
     const mult = e.deltaMode === 1 ? 28 : e.deltaMode === 2 ? 400 : 1;
-    this.target = Math.min(1, Math.max(0, this.target + e.deltaY * mult * this.sensitivity));
+    const pace = getScrollPaceMultiplier(this.target);
+    this.target = Math.min(1, Math.max(0, this.target + e.deltaY * mult * this.sensitivity * pace));
   };
 
   private onTouchStart = (e: TouchEvent) => {
@@ -53,7 +57,8 @@ export class VirtualScroll {
     const y = e.touches[0]?.clientY ?? this.touchStartY;
     const dy = this.touchStartY - y;
     this.touchStartY = y;
-    this.target = Math.min(1, Math.max(0, this.target + dy * this.sensitivity * 2.2));
+    const pace = getScrollPaceMultiplier(this.target);
+    this.target = Math.min(1, Math.max(0, this.target + dy * this.sensitivity * 2.2 * pace));
   };
 
   private onTouchEnd = () => {
@@ -64,10 +69,10 @@ export class VirtualScroll {
     if (this.isEditableTarget(e.target) || this.isInsideScrollableUI(e.target)) return;
     if (e.key === 'ArrowDown' || e.key === 'PageDown') {
       e.preventDefault();
-      this.target = Math.min(1, this.target + 0.08);
+      this.target = Math.min(1, this.target + 0.075);
     } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
       e.preventDefault();
-      this.target = Math.max(0, this.target - 0.08);
+      this.target = Math.max(0, this.target - 0.075);
     } else if (e.key === 'Home') {
       e.preventDefault();
       this.target = 0;

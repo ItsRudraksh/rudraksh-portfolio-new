@@ -18,9 +18,9 @@ void main() {
   float fresnel = pow(1.0 - ndotv, 2.8);
 
   // Smooth optical Cauchy RGB dispersion with mipmapped textureLod blur
-  vec2 refrOffset = N.xy * 0.042;
-  float ca = uChromaticAberration * (0.38 + fresnel * 1.15);
-  float lod = clamp(fresnel * 2.6 + uRoughness * 1.1, 0.0, 3.6);
+  vec2 refrOffset = N.xy * 0.078;
+  float ca = uChromaticAberration * (0.72 + fresnel * 1.85);
+  float lod = clamp(fresnel * 3.0 + uRoughness * 1.2, 0.0, 4.0);
 
   vec2 uvR = clamp(screenUv + refrOffset * (1.0 + ca), vec2(0.002), vec2(0.998));
   vec2 uvG = clamp(screenUv + refrOffset, vec2(0.002), vec2(0.998));

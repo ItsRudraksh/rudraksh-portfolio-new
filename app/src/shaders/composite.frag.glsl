@@ -6,7 +6,6 @@ uniform float uBlend;
 uniform float uWarpAberration;
 uniform float uExposure;
 uniform float uOpticalPulse;
-uniform float uWhiteout;
 
 varying vec2 vUv;
 
@@ -52,11 +51,6 @@ void main() {
 
   // Scale linear HDR radiance smoothly (preserving > 1.0 peaks for selective BloomEffect)
   col *= max(uExposure, 0.0) / 1.08;
-
-  // Blinding sunlit whiteout flash (Gate 1 completion into Act I daylight)
-  if (uWhiteout > 0.001) {
-    col = mix(col, vec3(1.25, 1.21, 1.14), clamp(uWhiteout, 0.0, 1.0));
-  }
 
   gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
 }

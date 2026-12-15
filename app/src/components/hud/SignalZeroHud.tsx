@@ -7,8 +7,8 @@ import {
   type EngineTelemetry,
   type SkyMode,
 } from '@/types/signalZero';
-import { CitadelJoystick } from './CitadelJoystick';
 import { CitadelMarkers } from './CitadelMarkers';
+import { CommandDock } from './CommandDock';
 import { DiegeticInspector } from './DiegeticInspector';
 import { FoundryHallModal } from './FoundryHallModal';
 import { HudTopBar } from './HudTopBar';
@@ -27,17 +27,8 @@ export interface SignalZeroHudProps {
   onOpenSpire: (open: boolean) => void;
   onSetSkyMode: (mode: SkyMode | null) => void;
   onTriggerToy: (projectId: string) => void;
-  onPanCitadel: (dx: number, dy: number) => void;
-  onZoomCitadel: (delta: number) => void;
-  onResetCitadelView: () => void;
-  onGateHold: (active: boolean) => void;
 }
 
-/**
- * V4 HUD (2 Clusters only):
- * 1) Razor-thin top bar (wordmark, progress ruler, mute toggle, Index / CV)
- * 2) Stage 5 CitadelJoystick + SkyDial (plus anchored spatial plaques on inspection)
- */
 export function SignalZeroHud({
   telemetry,
   audioEnabled,
@@ -48,10 +39,6 @@ export function SignalZeroHud({
   onOpenSpire,
   onSetSkyMode,
   onTriggerToy,
-  onPanCitadel,
-  onZoomCitadel,
-  onResetCitadelView,
-  onGateHold,
 }: SignalZeroHudProps) {
   const handleJumpToProgress = (progress: number, instant?: boolean) => {
     if (onJumpToProgress) {
@@ -68,11 +55,6 @@ export function SignalZeroHud({
     onJumpToStage(targetStage?.index ?? 0, instant);
   };
 
-  const showCitadelControls =
-    telemetry.stageIndex === 4 &&
-    !telemetry.spireOpen &&
-    telemetry.selectedProjectId === null;
-
   return (
     <MotionConfig reducedMotion="user">
       <TooltipProvider delayDuration={150}>
@@ -85,7 +67,6 @@ export function SignalZeroHud({
             audioEnabled={audioEnabled}
             onToggleAudio={onToggleAudio}
             onJumpToStage={onJumpToStage}
-            onToggleIndex={() => onOpenSpire(!telemetry.spireOpen)}
           />
 
           <SkyDial
@@ -98,29 +79,25 @@ export function SignalZeroHud({
             onSetSkyMode={(mode) => onSetSkyMode(mode)}
           />
 
-          {showCitadelControls && (
-            <CitadelJoystick
-              onPan={onPanCitadel}
-              onZoom={onZoomCitadel}
-              onResetView={onResetCitadelView}
-            />
-          )}
-
           <StageTitleOverlay
             stageIndex={telemetry.stageIndex}
-            activeGatePrompt={telemetry.activeGatePrompt}
-            gate2Charge={telemetry.gate2Charge}
-            gate3Charge={telemetry.gate3Charge}
+            progress={telemetry.progress}
+            meltRatio={telemetry.meltRatio}
             selectedProjectId={telemetry.selectedProjectId}
             spireOpen={telemetry.spireOpen}
             onJumpToProgress={handleJumpToProgress}
-            onGateHold={onGateHold}
           />
 
           <CitadelMarkers
             telemetry={telemetry}
             onSelectProject={onSelectProject}
             onOpenSpire={onOpenSpire}
+          />
+
+          <CommandDock
+            stageIndex={telemetry.stageIndex}
+            hidden={telemetry.selectedProjectId !== null || telemetry.spireOpen}
+            onJumpToStage={onJumpToStage}
           />
 
           <DiegeticInspector

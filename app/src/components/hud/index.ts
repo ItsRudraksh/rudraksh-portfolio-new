@@ -4,8 +4,8 @@ export {
   StageTitleOverlay,
   type StageTitleOverlayProps,
 } from './StageTitleOverlay';
-export { CitadelJoystick } from './CitadelJoystick';
 export { CitadelMarkers, type CitadelMarkersProps } from './CitadelMarkers';
+export { CommandDock, type CommandDockProps } from './CommandDock';
 export {
   DiegeticInspector,
   type DiegeticInspectorProps,

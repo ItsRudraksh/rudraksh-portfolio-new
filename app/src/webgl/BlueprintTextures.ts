@@ -44,7 +44,7 @@ function drawBlueprintGrid(ctx: CanvasRenderingContext2D, w: number, h: number, 
   ctx.fillStyle = '#d8f3ea';
   ctx.font = '600 15px "JetBrains Mono", monospace';
   ctx.fillText(title, 38, 47);
-  ctx.fillStyle = '#10e080';
+  ctx.fillStyle = '#1FB885';
   ctx.textAlign = 'right';
   ctx.fillText(code, w - 38, 47);
   ctx.textAlign = 'left';
@@ -70,7 +70,7 @@ function drawSqlGraph(ctx: CanvasRenderingContext2D, w: number, h: number) {
 
     ctx.font = '400 12px "JetBrains Mono", monospace';
     cols.forEach((c, idx) => {
-      ctx.fillStyle = c.startsWith('PK') ? '#10e080' : c.startsWith('FK') ? '#ffe082' : '#9ab0a4';
+      ctx.fillStyle = c.startsWith('PK') ? '#1FB885' : c.startsWith('FK') ? '#ffe082' : '#9ab0a4';
       ctx.fillText(c, x + 10, y + 46 + idx * 22);
     });
   };
@@ -80,7 +80,7 @@ function drawSqlGraph(ctx: CanvasRenderingContext2D, w: number, h: number) {
   drawTable(210, 290, 'FOREIGN_EDGES', ['PK edge_id : int4', 'FK src_node : int4', 'FK dst_node : int4', '   cardinality : enum']);
 
   // Orthogonal relational connectors
-  ctx.strokeStyle = '#10e080';
+  ctx.strokeStyle = '#1FB885';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(232, 138);
@@ -137,7 +137,7 @@ function drawGlslOptics(ctx: CanvasRenderingContext2D, w: number, h: number) {
   // RGB dispersed exit rays
   const rays = [
     { col: '#ff5a1f', dy: -28, label: 'R : n = 1.482' },
-    { col: '#10e080', dy: 0, label: 'G : n = 1.500' },
+    { col: '#1FB885', dy: 0, label: 'G : n = 1.500' },
     { col: '#38bdf8', dy: 28, label: 'B : n = 1.524' },
   ];
   ctx.font = '500 12px "JetBrains Mono", monospace';
@@ -166,7 +166,7 @@ function drawRustSmtc(ctx: CanvasRenderingContext2D, w: number, h: number) {
   const px = 165;
   const py = 262;
   [105, 84, 62, 34, 12].forEach((r, idx) => {
-    ctx.strokeStyle = idx === 1 ? '#10e080' : 'rgba(180, 235, 215, 0.5)';
+    ctx.strokeStyle = idx === 1 ? '#1FB885' : 'rgba(180, 235, 215, 0.5)';
     ctx.lineWidth = idx === 1 ? 2 : 1.2;
     ctx.beginPath();
     ctx.arc(px, py, r, 0, Math.PI * 2);
@@ -192,7 +192,7 @@ function drawRustSmtc(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.font = '600 13px "JetBrains Mono", monospace';
   blocks.forEach((b, i) => {
     ctx.fillStyle = 'rgba(8, 22, 17, 0.85)';
-    ctx.strokeStyle = i === 1 ? '#10e080' : 'rgba(165, 235, 210, 0.55)';
+    ctx.strokeStyle = i === 1 ? '#1FB885' : 'rgba(165, 235, 210, 0.55)';
     ctx.lineWidth = 1.5;
     ctx.fillRect(320, b.y, 245, 58);
     ctx.strokeRect(320, b.y, 245, 58);
@@ -204,7 +204,7 @@ function drawRustSmtc(ctx: CanvasRenderingContext2D, w: number, h: number) {
     ctx.font = '600 13px "JetBrains Mono", monospace';
 
     if (i < blocks.length - 1) {
-      ctx.strokeStyle = '#10e080';
+      ctx.strokeStyle = '#1FB885';
       ctx.beginPath();
       ctx.moveTo(442, b.y + 58);
       ctx.lineTo(442, b.y + 90);
@@ -239,7 +239,7 @@ function drawSarvBatchPipeline(ctx: CanvasRenderingContext2D, w: number, h: numb
   });
 
   // Flow connections
-  ctx.strokeStyle = '#10e080';
+  ctx.strokeStyle = '#1FB885';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(203, 144);
@@ -322,7 +322,7 @@ function drawCadenceAcoustics(ctx: CanvasRenderingContext2D, w: number, h: numbe
 
   // Actuation marker
   ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = '#10e080';
+  ctx.strokeStyle = '#1FB885';
   ctx.beginPath();
   ctx.moveTo(gx + 116, gy + 18);
   ctx.lineTo(gx + 116, gy + gh - 14);
@@ -334,7 +334,7 @@ function drawCadenceAcoustics(ctx: CanvasRenderingContext2D, w: number, h: numbe
   ctx.fillText('TACTILE BUMP @ 2.0MM / 62G', gx + 14, gy + 24);
 
   // Bottom Web Audio impulse waveform
-  ctx.strokeStyle = '#10e080';
+  ctx.strokeStyle = '#1FB885';
   ctx.lineWidth = 1.8;
   ctx.beginPath();
   for (let x = 48; x < w - 48; x += 4) {
@@ -380,7 +380,7 @@ function drawKinemaGlobe(ctx: CanvasRenderingContext2D, w: number, h: number) {
   }
 
   // Great-circle flight/screening arc & city pins
-  ctx.strokeStyle = '#10e080';
+  ctx.strokeStyle = '#1FB885';
   ctx.lineWidth = 2.2;
   ctx.beginPath();
   ctx.moveTo(cx - 58, cy - 34);
@@ -463,7 +463,7 @@ function drawVoxaTtsGraph(ctx: CanvasRenderingContext2D, w: number, h: number) {
     const bx = 46 + i * 16;
     const mag = 36 + Math.abs(Math.sin(i * 0.42) * Math.cos(i * 0.19)) * 124;
     const by = 382 - mag;
-    ctx.fillStyle = i % 5 === 0 ? '#ec4899' : i % 3 === 0 ? '#10e080' : 'rgba(165, 235, 210, 0.52)';
+    ctx.fillStyle = i % 5 === 0 ? '#ec4899' : i % 3 === 0 ? '#1FB885' : 'rgba(165, 235, 210, 0.52)';
     ctx.fillRect(bx, by, 10, mag);
   }
 
@@ -495,7 +495,7 @@ function drawUnilensMatrix(ctx: CanvasRenderingContext2D, w: number, h: number) 
 
   tree.forEach((n, idx) => {
     ctx.fillStyle = 'rgba(8, 24, 22, 0.9)';
-    ctx.strokeStyle = idx === 0 ? '#10e080' : '#14b8a6';
+    ctx.strokeStyle = idx === 0 ? '#1FB885' : '#14b8a6';
     ctx.lineWidth = 1.6;
     ctx.fillRect(n.x, n.y, 195, 42);
     ctx.strokeRect(n.x, n.y, 195, 42);

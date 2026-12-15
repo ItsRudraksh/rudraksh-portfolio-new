@@ -17,11 +17,6 @@ const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1];
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 
-/**
- * V4 Citadel Hotspots: removes all 7 floating black landmark pills.
- * Renders subtle frameless translucent beacon rings directly over the 3D
- * courtyard holographic rings & Center Spire, showing crisp labels only on hover/focus.
- */
 export function CitadelMarkers({
   telemetry,
   onSelectProject,
@@ -53,9 +48,9 @@ export function CitadelMarkers({
   }
 
   const isMobile = viewport.width < 768;
-  const padX = Math.min(viewport.width / 2 - 16, isMobile ? 28 : 48);
-  const padTop = isMobile ? 64 : 68;
-  const padBottom = isMobile ? 124 : 96;
+  const padX = Math.min(viewport.width / 2 - 16, isMobile ? 28 : 120);
+  const padTop = isMobile ? 76 : 86;
+  const padBottom = isMobile ? 132 : 108;
   const maxY = Math.max(padTop + 20, viewport.height - padBottom);
 
   const spireMarker = telemetry.spireMarker;
@@ -64,7 +59,6 @@ export function CitadelMarkers({
     ? clamp(spireMarker.x, padX, Math.max(padX, viewport.width - padX))
     : 0;
   const spireY = showSpire ? clamp(spireMarker.y, padTop, maxY) : 0;
-  const spireActive = telemetry.hoveredProjectId === null && focusedId === 'spire-foundry';
 
   return (
     <div
@@ -93,56 +87,80 @@ export function CitadelMarkers({
                   transform: `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -50%)`,
                 }}
               >
-                <motion.button
-                  type="button"
-                  data-landmark-id={marker.id}
-                  onClick={() => onSelectProject(marker.id)}
-                  onMouseEnter={() => setFocusedId(marker.id)}
-                  onMouseLeave={() =>
-                    setFocusedId((prev) => (prev === marker.id ? null : prev))
-                  }
-                  onFocus={() => setFocusedId(marker.id)}
-                  onBlur={() =>
-                    setFocusedId((prev) => (prev === marker.id ? null : prev))
-                  }
-                  aria-label={`Inspect ${marker.name}, ${marker.landmarkName}`}
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: isActive ? 1.15 : 1 }}
-                  exit={{ opacity: 0, scale: 0.9 }}
-                  transition={{ duration: 0.18, ease: EASE_OUT }}
-                  className="pointer-events-auto group relative flex h-8 w-8 items-center justify-center rounded-full bg-transparent focus-visible:outline-2 focus-visible:outline-[#10E080]"
-                >
-                  <span
-                    className={cn(
-                      'flex h-4 w-4 items-center justify-center rounded-full border transition-transform duration-150',
-                      isActive ? 'scale-110' : 'scale-100'
-                    )}
-                    style={{
-                      borderColor: `${marker.accentColor}CC`,
-                      backgroundColor: `${marker.accentColor}26`,
-                      boxShadow: `0 0 14px ${marker.accentColor}88`,
-                    }}
+                {isMobile ? (
+                  <motion.button
+                    type="button"
+                    data-landmark-id={marker.id}
+                    onClick={() => onSelectProject(marker.id)}
+                    onFocus={() => setFocusedId(marker.id)}
+                    onBlur={() =>
+                      setFocusedId((prev) => (prev === marker.id ? null : prev))
+                    }
+                    aria-label={`Inspect ${marker.name}, ${marker.landmarkName}`}
+                    initial={{ opacity: 0, scale: 0.92 }}
+                    animate={{ opacity: 1, scale: isActive ? 1.08 : 1 }}
+                    exit={{ opacity: 0, scale: 0.92 }}
+                    transition={{ duration: 0.2, ease: EASE_OUT }}
+                    className="pointer-events-auto relative flex h-8 w-8 items-center justify-center rounded-full bg-transparent transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#1FB885]"
                   >
                     <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ backgroundColor: marker.accentColor }}
+                      className="h-3 w-3 rounded-full ring-2 ring-[#050a08]/55 transition-transform duration-150"
+                      style={{
+                        backgroundColor: marker.accentColor,
+                        boxShadow: `0 0 12px ${marker.accentColor}, 0 0 22px ${marker.accentColor}66`,
+                      }}
                     />
-                  </span>
-
-                  {/* Hover / Focus label only — zero persistent black pills */}
-                  <span
+                    {isActive && (
+                      <span className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/20 bg-[#07120e]/88 px-2.5 py-1 font-sans text-xs font-medium text-[#F3EFE6] shadow-lg backdrop-blur-md">
+                        {marker.name}
+                      </span>
+                    )}
+                  </motion.button>
+                ) : (
+                  <motion.button
+                    type="button"
+                    data-landmark-id={marker.id}
+                    onClick={() => onSelectProject(marker.id)}
+                    onFocus={() => setFocusedId(marker.id)}
+                    onBlur={() =>
+                      setFocusedId((prev) => (prev === marker.id ? null : prev))
+                    }
+                    aria-label={`Inspect ${marker.name}, ${marker.landmarkName}`}
+                    initial={{ opacity: 0, scale: 0.94 }}
+                    animate={{
+                      opacity: 1,
+                      scale: isActive ? 1.04 : 1,
+                    }}
+                    exit={{ opacity: 0, scale: 0.95 }}
+                    transition={{ duration: 0.2, ease: EASE_OUT }}
                     className={cn(
-                      'pointer-events-none absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/20 bg-neutral-900/65 px-2.5 py-0.5 font-sans text-xs font-medium text-white backdrop-blur-md transition-opacity duration-150',
-                      isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                      'citadel-marker-pill pointer-events-auto group relative flex items-center gap-2 rounded-full border border-white/15 bg-[#07120e]/78 px-3 py-1.5 text-[#F3EFE6] backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.28)] transition-[transform,border-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
+                      isActive &&
+                        'border-[#1FB885]/70 shadow-[0_0_20px_rgba(16,224,128,0.28)]'
                     )}
                   >
-                    {marker.name}
-                  </span>
-                </motion.button>
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: marker.accentColor,
+                        boxShadow: `0 0 8px ${marker.accentColor}`,
+                      }}
+                    />
+                    <span className="flex flex-col items-start text-left leading-none">
+                      <span className="font-sans text-xs font-medium tracking-tight text-[#F3EFE6] whitespace-nowrap">
+                        {marker.name}
+                      </span>
+                      <span className="mt-0.5 font-mono text-xs tracking-normal text-[#B4C7BD] whitespace-nowrap">
+                        {marker.landmarkName}
+                      </span>
+                    </span>
+                  </motion.button>
+                )}
               </div>
             );
           })}
 
+        {/* Central Command Spire marker -> enters The Foundry Hall */}
         {showSpire && (
           <div
             key="central-spire-foundry-marker"
@@ -151,35 +169,60 @@ export function CitadelMarkers({
               transform: `translate3d(${spireX.toFixed(1)}px, ${spireY.toFixed(1)}px, 0) translate(-50%, -50%)`,
             }}
           >
-            <motion.button
-              type="button"
-              data-spire-marker="true"
-              onClick={() => onOpenSpire(true)}
-              onMouseEnter={() => setFocusedId('spire-foundry')}
-              onMouseLeave={() =>
-                setFocusedId((prev) => (prev === 'spire-foundry' ? null : prev))
-              }
-              onFocus={() => setFocusedId('spire-foundry')}
-              onBlur={() =>
-                setFocusedId((prev) => (prev === 'spire-foundry' ? null : prev))
-              }
-              aria-label="Enter The Foundry Hall, Work Log"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: spireActive ? 1.12 : 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              transition={{ duration: 0.18, ease: EASE_OUT }}
-              className="pointer-events-auto group relative flex h-9 w-9 items-center justify-center rounded-full border border-[#10E080]/70 bg-[#10E080]/15 text-[#10E080] backdrop-blur-sm shadow-[0_0_20px_rgba(16,224,128,0.45)] transition-transform duration-150 active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#10E080]"
-            >
-              <Compass className="h-4 w-4" />
-              <span
-                className={cn(
-                  'pointer-events-none absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#10E080]/35 bg-neutral-900/65 px-2.5 py-0.5 font-mono text-[11px] text-[#ECFDF5] backdrop-blur-md transition-opacity duration-150',
-                  spireActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-                )}
+            {isMobile ? (
+              <motion.button
+                type="button"
+                data-spire-marker="true"
+                onClick={() => onOpenSpire(true)}
+                onFocus={() => setFocusedId('spire-foundry')}
+                onBlur={() =>
+                  setFocusedId((prev) =>
+                    prev === 'spire-foundry' ? null : prev
+                  )
+                }
+                aria-label="Enter The Foundry Hall, Work Log"
+                initial={{ opacity: 0, scale: 0.92 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.92 }}
+                transition={{ duration: 0.2, ease: EASE_OUT }}
+                className="pointer-events-auto relative flex h-9 w-9 items-center justify-center rounded-full border border-[#1FB885]/60 bg-[#07120e]/85 text-[#1FB885] shadow-[0_0_18px_rgba(16,224,128,0.35)] backdrop-blur-md active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#1FB885]"
               >
-                Index · Work Log
-              </span>
-            </motion.button>
+                <Compass className="h-4 w-4" />
+              </motion.button>
+            ) : (
+              <motion.button
+                type="button"
+                data-spire-marker="true"
+                onClick={() => onOpenSpire(true)}
+                onFocus={() => setFocusedId('spire-foundry')}
+                onBlur={() =>
+                  setFocusedId((prev) =>
+                    prev === 'spire-foundry' ? null : prev
+                  )
+                }
+                aria-label="Enter The Foundry Hall, Work Log"
+                initial={{ opacity: 0, scale: 0.94 }}
+                animate={{
+                  opacity: 1,
+                  scale: focusedId === 'spire-foundry' ? 1.04 : 1,
+                }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={{ duration: 0.2, ease: EASE_OUT }}
+                className="citadel-marker-pill pointer-events-auto group relative flex items-center gap-2.5 rounded-full border border-[#1FB885]/55 bg-[#071510]/85 px-3.5 py-1.5 text-[#F3EFE6] backdrop-blur-md shadow-[0_8px_28px_rgba(16,224,128,0.22)] transition-[transform,border-color,box-shadow] duration-150 ease-[var(--ease-out)] hover:border-[#1FB885] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-[#1FB885]"
+              >
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#1FB885]/18 text-[#1FB885]">
+                  <Compass className="h-3.5 w-3.5" />
+                </span>
+                <span className="flex flex-col items-start text-left leading-none">
+                  <span className="font-sans text-xs font-semibold tracking-tight text-[#F3EFE6] whitespace-nowrap">
+                    The Foundry Hall
+                  </span>
+                  <span className="mt-0.5 font-mono text-xs tracking-normal text-[#1FB885] whitespace-nowrap">
+                    Work Log
+                  </span>
+                </span>
+              </motion.button>
+            )}
           </div>
         )}
       </AnimatePresence>

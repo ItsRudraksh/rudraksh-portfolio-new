@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { IconBrandGithub } from '@tabler/icons-react';
+import { Badge } from '@/components/ui/badge';
 import rawProjectsData from '@/data/projects.json';
 import type {
   ProjectsDataset,
@@ -40,10 +41,6 @@ interface CardAnchorBox {
   height: number;
 }
 
-/**
- * V4 Diegetic Spatial Glass Plaque: anchored right beside the zoomed plaza's 3D
- * holographic beacon (not a fixed right-side SaaS drawer).
- */
 export function DiegeticInspector({
   selectedProjectId,
   spireOpen,
@@ -136,7 +133,7 @@ export function DiegeticInspector({
       observer?.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [project, viewport.width, viewport.height, activePavilionAnchor.x, activePavilionAnchor.y]);
+  }, [project, viewport.width, viewport.height]);
 
   const handleTriggerToy = () => {
     if (!project) return;
@@ -149,26 +146,6 @@ export function DiegeticInspector({
   };
 
   const isDesktop = viewport.width >= 640;
-  const plaqueW = 324;
-  const plaqueH = cardBox?.height ?? 310;
-
-  // Anchor spatial plaque cleanly beside the 3D plaza beacon
-  let plaqueLeft = 24;
-  let plaqueTop = viewport.height * 0.5 - plaqueH * 0.5;
-  if (isDesktop && activePavilionAnchor?.visible) {
-    const placeRight = activePavilionAnchor.x < viewport.width * 0.56;
-    const rawLeft = placeRight
-      ? activePavilionAnchor.x + 110
-      : activePavilionAnchor.x - plaqueW - 110;
-    plaqueLeft = Math.max(24, Math.min(viewport.width - plaqueW - 24, rawLeft));
-    plaqueTop = Math.max(
-      72,
-      Math.min(viewport.height - plaqueH - 28, activePavilionAnchor.y - plaqueH * 0.45)
-    );
-  } else if (isDesktop) {
-    plaqueLeft = viewport.width - plaqueW - 48;
-  }
-
   const showLeader = Boolean(
     project && activePavilionAnchor?.visible && cardBox
   );
@@ -177,13 +154,18 @@ export function DiegeticInspector({
   let targetX = 0;
   let targetY = 0;
   if (showLeader && cardBox) {
-    const anchorX = Math.max(16, Math.min(viewport.width - 16, activePavilionAnchor.x));
-    const anchorY = Math.max(56, Math.min(viewport.height - 24, activePavilionAnchor.y));
+    const anchorX = Math.max(
+      16,
+      Math.min(viewport.width - 16, activePavilionAnchor.x)
+    );
+    const anchorY = Math.max(
+      56,
+      Math.min(viewport.height - 24, activePavilionAnchor.y)
+    );
     if (isDesktop) {
-      const cardCenterX = cardBox.left + cardBox.width * 0.5;
-      targetX = anchorX < cardCenterX ? cardBox.left : cardBox.left + cardBox.width;
-      targetY = cardBox.top + Math.min(82, cardBox.height * 0.25);
-      const midX = anchorX + (targetX - anchorX) * 0.5;
+      targetX = cardBox.left;
+      targetY = cardBox.top + Math.min(110, cardBox.height * 0.28);
+      const midX = anchorX + (targetX - anchorX) * 0.55;
       leaderPath = `M ${anchorX.toFixed(1)} ${anchorY.toFixed(1)} L ${midX.toFixed(1)} ${anchorY.toFixed(1)} L ${targetX.toFixed(1)} ${targetY.toFixed(1)}`;
     } else {
       targetX = cardBox.left + cardBox.width * 0.5;
@@ -200,6 +182,7 @@ export function DiegeticInspector({
           key={project.id}
           className="pointer-events-none fixed inset-0 z-30 overflow-hidden"
         >
+          {/* SVG Hairline Leader Line connecting 3D pavilion anchor to blueprint console */}
           {showLeader && (
             <svg
               aria-hidden="true"
@@ -209,55 +192,60 @@ export function DiegeticInspector({
                 d={leaderPath}
                 fill="none"
                 stroke={project.accentColor}
-                strokeOpacity={0.65}
+                strokeOpacity={0.55}
                 strokeWidth={1.25}
               />
               <circle
                 cx={activePavilionAnchor.x}
                 cy={activePavilionAnchor.y}
-                r={8}
+                r={10}
                 fill={project.accentColor}
-                fillOpacity={0.18}
+                fillOpacity={0.16}
               />
               <circle
                 cx={activePavilionAnchor.x}
                 cy={activePavilionAnchor.y}
-                r={3.5}
+                r={4.5}
+                fill="none"
+                stroke={project.accentColor}
+                strokeWidth={1.5}
+              />
+              <circle
+                cx={activePavilionAnchor.x}
+                cy={activePavilionAnchor.y}
+                r={2}
                 fill={project.accentColor}
               />
-              <circle cx={targetX} cy={targetY} r={2.5} fill={project.accentColor} />
+              <circle
+                cx={targetX}
+                cy={targetY}
+                r={2.5}
+                fill={project.accentColor}
+              />
             </svg>
           )}
 
-          {/* Compact Anchored Spatial Glass Plaque */}
+          {/* Compact Fluted-Glass Blueprint Console */}
           <motion.section
             ref={cardRef}
             role="dialog"
-            aria-label={`${project.name} spatial plaque`}
+            aria-label={`${project.name} inspection console`}
             data-diegetic-inspector="true"
             data-ui-scrollable="true"
             onWheel={(e) => e.stopPropagation()}
             onTouchMove={(e) => e.stopPropagation()}
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.96 }}
-            transition={{ duration: 0.2, ease: EASE_OUT }}
-            style={
-              isDesktop
-                ? {
-                    width: plaqueW,
-                    left: `${plaqueLeft.toFixed(1)}px`,
-                    top: `${plaqueTop.toFixed(1)}px`,
-                  }
-                : undefined
-            }
+            initial={{ opacity: 0, y: isDesktop ? 10 : 18, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: isDesktop ? 8 : 14, scale: 0.98 }}
+            transition={{ duration: 0.22, ease: EASE_OUT }}
             className={cn(
-              'pointer-events-auto fluted-console fixed z-30 flex flex-col overflow-hidden rounded-2xl text-[#F4F8F5]',
-              'inset-x-3 bottom-3 max-h-[42dvh]',
-              'sm:inset-auto sm:max-h-[calc(100dvh-110px)]'
+              'pointer-events-auto fluted-console fixed z-30 flex flex-col overflow-hidden rounded-2xl text-[#F3EFE6]',
+              'inset-x-3 bottom-3 max-h-[46dvh]',
+              'sm:inset-x-auto sm:bottom-auto sm:right-8 sm:top-1/2 sm:w-[390px] sm:max-h-[calc(100dvh-132px)] sm:-translate-y-1/2'
             )}
           >
-            <div className="shrink-0 border-b border-white/12 px-4 pt-3 pb-2.5">
+            {/* Header */}
+            <div className="shrink-0 border-b border-white/12 px-4 pt-3 pb-2.5 sm:px-5 sm:pt-4 sm:pb-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <span
@@ -268,69 +256,118 @@ export function DiegeticInspector({
                     }}
                   />
                   <span
-                    className="truncate font-mono text-[11px]"
+                    className="truncate font-mono text-xs tracking-[0.02em]"
                     style={{ color: project.accentColor }}
                   >
                     {project.landmarkName}
                   </span>
+                  {project.version && (
+                    <span className="shrink-0 rounded-full border border-white/15 bg-white/6 px-2 py-0.5 font-mono text-xs text-[#DCE8E0] tabular-nums">
+                      {project.version}
+                    </span>
+                  )}
                 </div>
 
                 <button
                   type="button"
                   onClick={() => onSelectProject(null)}
                   aria-label="Close inspector"
-                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/6 text-[#DCE8E0] transition hover:border-white/35 hover:text-white"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/6 px-2.5 py-1 font-mono text-xs text-[#DCE8E0] transition-[transform,background-color,border-color,color] duration-150 ease-[var(--ease-out)] hover:border-white/30 hover:bg-white/12 hover:text-white active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-[#1FB885]"
                 >
+                  <span className="hidden sm:inline">Esc to Island</span>
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
 
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#F4F8F5]">
-                  {project.name}
-                </h2>
-                {project.version && (
-                  <span className="font-mono text-[11px] text-[#B4C7BD] tabular-nums">
-                    {project.version}
-                  </span>
-                )}
-              </div>
+              <h2 className="mt-1.5 font-display text-2xl sm:text-[32px] font-bold text-[#F3EFE6]">
+                {project.name}
+              </h2>
 
-              <p className="mt-0.5 font-sans text-xs leading-snug text-[#DCE8E0]/90">
+              <p className="mt-1 font-sans text-xs sm:text-sm leading-snug text-[#DCE8E0]/90">
                 {project.tagline}
               </p>
             </div>
 
-            <div className="flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-4 py-2.5">
-              <p className="font-sans text-xs leading-snug text-[#E3EFE8]">
-                {project.highlights[0]}
-              </p>
-
+            {/* Scrollable Body */}
+            <div
+              data-ui-scrollable="true"
+              onWheel={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              className="flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 sm:py-4"
+            >
+              {/* Interactive 3D Micro-Toy trigger */}
               <button
                 type="button"
                 data-trigger-toy={project.id}
                 onClick={handleTriggerToy}
                 className={cn(
-                  'flex w-full items-center gap-2 rounded-xl border px-3 py-1.5 text-left transition active:scale-[0.98]',
+                  'group flex w-full items-start gap-2.5 rounded-xl border px-3 py-2 text-left transition-[transform,border-color,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
                   toyActive
-                    ? 'border-[#10E080]/60 bg-[#10E080]/16'
-                    : 'border-white/15 bg-white/[0.05] hover:border-white/30'
+                    ? 'border-[#1FB885]/60 bg-[#1FB885]/16'
+                    : 'border-white/14 bg-white/[0.05] hover:border-white/28 hover:bg-white/[0.09]'
                 )}
               >
-                <Play className="h-3 w-3 shrink-0 fill-current text-[#10E080]" />
-                <span className="font-mono text-[11px] text-[#F4F8F5]">
-                  {toyActive ? 'Triggered on model' : '3D PAVILION TOY'}
+                <span
+                  className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black/30 text-[#1FB885]"
+                  style={
+                    toyActive
+                      ? {
+                          borderColor: project.accentColor,
+                          color: project.accentColor,
+                        }
+                      : undefined
+                  }
+                >
+                  <Play className="h-2.5 w-2.5 fill-current" />
+                </span>
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-mono text-xs tracking-[0.02em] text-[#9AB0A4] uppercase">
+                    {toyActive ? 'Triggered on model' : '3D Pavilion Toy'}
+                  </span>
+                  <span className="font-sans text-xs leading-snug text-[#F3EFE6]">
+                    {project.interactiveToy}
+                  </span>
                 </span>
               </button>
 
-              <div className="grid grid-cols-2 gap-2">
+              {/* 3 crisp highlights */}
+              <ul className="space-y-2">
+                {project.highlights.map((highlight, idx) => (
+                  <li
+                    key={idx}
+                    className="flex items-start gap-2 font-sans text-xs sm:text-[13px] leading-snug text-[#E3EFE8]"
+                  >
+                    <span
+                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: project.accentColor }}
+                    />
+                    <span>{highlight}</span>
+                  </li>
+                ))}
+              </ul>
+
+              {/* Stack badges */}
+              <div className="flex flex-wrap gap-1.5">
+                {project.stack.map((tech) => (
+                  <Badge
+                    key={tech}
+                    variant="outline"
+                    className="border-white/15 bg-white/5 px-2 py-0.5 font-mono text-xs text-[#DCE8E0]"
+                  >
+                    {tech}
+                  </Badge>
+                ))}
+              </div>
+
+              {/* External links */}
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
                 <a
                   href={project.liveUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-xl bg-[#10E080] px-2.5 font-sans text-xs font-semibold text-[#03150c] transition hover:bg-[#10E080]/90"
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-[#1FB885] px-3 font-sans text-xs font-semibold text-[#03150c] transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-[#1FB885]/90 active:scale-[0.97]"
                 >
-                  <ExternalLink className="h-3 w-3" />
+                  <ExternalLink className="h-3.5 w-3.5" />
                   <span>Live Site</span>
                 </a>
 
@@ -338,31 +375,44 @@ export function DiegeticInspector({
                   href={project.githubUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-xl border border-white/18 bg-white/6 px-2.5 font-sans text-xs font-medium text-[#F4F8F5] transition hover:border-[#10E080]/50"
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/18 bg-white/6 px-3 font-sans text-xs font-medium text-[#F3EFE6] transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] hover:border-[#1FB885]/50 hover:bg-white/12 active:scale-[0.97]"
                 >
-                  <IconBrandGithub className="h-3 w-3" />
+                  <IconBrandGithub className="h-3.5 w-3.5" />
                   <span>GitHub</span>
                 </a>
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/12 bg-black/30 px-3 py-2">
+            {/* Footer Prev / Esc / Next */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/12 bg-black/35 px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-5">
               <button
                 type="button"
                 onClick={() => prevProject && onSelectProject(prevProject.id)}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[11px] text-[#DCE8E0] hover:bg-white/10"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/14 bg-white/5 px-2.5 py-1.5 font-mono text-xs text-[#DCE8E0] transition-[transform,border-color,background-color] duration-150 ease-[var(--ease-out)] hover:border-[#1FB885]/45 hover:bg-white/10 active:scale-[0.96]"
               >
-                <ChevronLeft className="h-3 w-3" />
-                <span className="max-w-[72px] truncate">{prevProject?.name}</span>
+                <ChevronLeft className="h-3.5 w-3.5 shrink-0" />
+                <span className="max-w-[78px] truncate">
+                  {prevProject?.name ?? 'Prev'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSelectProject(null)}
+                className="rounded-lg px-2.5 py-1.5 font-mono text-xs text-[#B4C7BD] transition-[color,background-color] duration-150 hover:bg-white/8 hover:text-[#F3EFE6]"
+              >
+                Esc to Island
               </button>
 
               <button
                 type="button"
                 onClick={() => nextProject && onSelectProject(nextProject.id)}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[11px] text-[#DCE8E0] hover:bg-white/10"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/14 bg-white/5 px-2.5 py-1.5 font-mono text-xs text-[#DCE8E0] transition-[transform,border-color,background-color] duration-150 ease-[var(--ease-out)] hover:border-[#1FB885]/45 hover:bg-white/10 active:scale-[0.96]"
               >
-                <span className="max-w-[72px] truncate">{nextProject?.name}</span>
-                <ChevronRight className="h-3 w-3" />
+                <span className="max-w-[78px] truncate">
+                  {nextProject?.name ?? 'Next'}
+                </span>
+                <ChevronRight className="h-3.5 w-3.5 shrink-0" />
               </button>
             </div>
           </motion.section>

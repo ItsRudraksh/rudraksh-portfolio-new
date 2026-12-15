@@ -13,11 +13,6 @@ const INITIAL_TELEMETRY: EngineTelemetry = {
   velocity: 0,
   stageIndex: 0,
   meltRatio: 0,
-  gate1Done: false,
-  gate2Charge: 0,
-  gate2Broken: false,
-  gate3Charge: 0,
-  activeGatePrompt: 'gate1',
   fps: 60,
   dpr: 1,
   hoveredProjectId: null,
@@ -37,7 +32,7 @@ export default function App() {
   const engineRef = useRef<SignalZeroEngineAPI | null>(null);
 
   const [telemetry, setTelemetry] = useState<EngineTelemetry>(INITIAL_TELEMETRY);
-  const [audioEnabled, setAudioEnabled] = useState(true);
+  const [audioEnabled, setAudioEnabled] = useState(false);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -87,22 +82,6 @@ export default function App() {
     engineRef.current?.triggerPavilionToy?.(projectId);
   }, []);
 
-  const handlePanCitadel = useCallback((dx: number, dy: number) => {
-    engineRef.current?.panCitadel?.(dx, dy);
-  }, []);
-
-  const handleZoomCitadel = useCallback((delta: number) => {
-    engineRef.current?.zoomCitadel?.(delta);
-  }, []);
-
-  const handleResetCitadelView = useCallback(() => {
-    engineRef.current?.resetCitadelView?.();
-  }, []);
-
-  const handleGateHold = useCallback((active: boolean) => {
-    engineRef.current?.setGateHold?.(active);
-  }, []);
-
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#050a08] text-[#f4f8f5]">
       <div
@@ -120,10 +99,6 @@ export default function App() {
         onOpenSpire={handleOpenSpire}
         onSetSkyMode={handleSetSkyMode}
         onTriggerToy={handleTriggerToy}
-        onPanCitadel={handlePanCitadel}
-        onZoomCitadel={handleZoomCitadel}
-        onResetCitadelView={handleResetCitadelView}
-        onGateHold={handleGateHold}
       />
     </main>
   );
