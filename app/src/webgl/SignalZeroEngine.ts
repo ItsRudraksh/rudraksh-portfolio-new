@@ -4,6 +4,7 @@ import { AudioEngine } from '../core/AudioEngine';
 import { VirtualScroll } from '../core/VirtualScroll';
 import {
   SIGNAL_ZERO_STAGES,
+  type ActiveGatePrompt,
   type CursorMode,
   type EngineTelemetry,
   type SignalZeroEngineAPI,
@@ -17,6 +18,7 @@ import { Stage2CrimsonGlass } from './Stage2CrimsonGlass';
 import { Stage3BlueprintBurn } from './Stage3BlueprintBurn';
 import { Stage4PortalBreach } from './Stage4PortalBreach';
 import { Stage5CitadelWorld } from './Stage5CitadelWorld';
+import { WorldNarrativeText } from './TextPass';
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -42,8 +44,37 @@ function computeStageIndex(progress: number): number {
   return 0;
 }
 
+interface NarrativeBeatWindow {
+  id: string;
+  start: number;
+  end: number;
+}
+
+const NARRATIVE_WINDOWS: NarrativeBeatWindow[] = [
+  { id: 'gate1-prompt', start: 0.0, end: 0.05 },
+  { id: 'act1-believed', start: 0.05, end: 0.105 },
+  { id: 'act1-flat-glass', start: 0.105, end: 0.16 },
+  { id: 'act2-past-glass', start: 0.16, end: 0.245 },
+  { id: 'act2-systems', start: 0.245, end: 0.33 },
+  { id: 'act3-constraints', start: 0.33, end: 0.52 },
+  { id: 'act4-name', start: 0.52, end: 0.59 },
+  { id: 'act4-enter', start: 0.59, end: 0.66 },
+];
+
+function resolveNarrativeBeat(progress: number): { id: string | null; localProgress: number } {
+  if (progress >= 0.66) return { id: null, localProgress: 0 };
+  for (let i = 0; i < NARRATIVE_WINDOWS.length; i++) {
+    const w = NARRATIVE_WINDOWS[i];
+    if (progress >= w.start && progress < w.end) {
+      const local = (progress - w.start) / Math.max(0.001, w.end - w.start);
+      return { id: w.id, localProgress: Math.min(0.84, 0.28 + local * 0.72) };
+    }
+  }
+  return { id: 'gate1-prompt', localProgress: 0.35 };
+}
+
 /**
- * Creates the single-canvas WebGL2 engine + procedural Web Audio controller for SIGNAL // ZERO.
+ * Creates the single-canvas WebGL2 engine + Howler Foley audio controller for SIGNAL // ZERO V4.
  */
 export function createSignalZeroEngine(
   container: HTMLElement,
@@ -78,7 +109,6 @@ export function createSignalZeroEngine(
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  // Detect float render target support cleanly on WebGL2
   const gl = renderer.getContext();
   const supportsHalfFloat =
     renderer.capabilities.isWebGL2 &&
@@ -103,8 +133,11 @@ export function createSignalZeroEngine(
   const stageFboB = new THREE.WebGLRenderTarget(fboW, fboH, stageRtOpts);
 
   const virtualScroll = new VirtualScroll();
-  const audio = new AudioEngine();
   const vault = new AssetVault();
+  AudioEngine.init();
+  // Start unmuted only after explicit unlock or toggle; default starts unmuted once interacted
+  let audioEnabled = true;
+  AudioEngine.setMuted(false);
 
   const stage1 = new Stage1FrostGate(rtType, fboW, fboH);
   const stage2 = new Stage2CrimsonGlass(rtType, fboW, fboH);
@@ -112,6 +145,10 @@ export function createSignalZeroEngine(
   const stage4 = new Stage4PortalBreach();
   const stage5 = new Stage5CitadelWorld();
   const compositePass = new PostCompositePass(renderer, width, height, initialDpr, rtType);
+
+  const narrativeText = new WorldNarrativeText(6.0, initialDpr < 1.15);
+  narrativeText.setAspectScale(width / Math.max(height, 1));
+  const narrativePos = new THREE.Vector3(0, 0, -0.35);
 
   let disposed = false;
   let rafId = 0;
@@ -121,7 +158,7 @@ export function createSignalZeroEngine(
   let currWidth = width;
   let currHeight = height;
 
-  // Pointer tracking state (zero allocations per frame)
+  // Pointer & Gate state
   let pointerNdcX = 0;
   let pointerNdcY = 0;
   let pointerUvX = 0.5;
@@ -130,7 +167,6 @@ export function createSignalZeroEngine(
   let prevPointerUvY = 0.5;
   let pointerDown = false;
   let pointerMoved = false;
-  let pointerSpeed = 0;
   let pointerDownClientX = 0;
   let pointerDownClientY = 0;
   let lastPointerEventMs = 0;
@@ -139,15 +175,29 @@ export function createSignalZeroEngine(
   let opticalPulseTimer = 0;
   let prevPrimaryStage = 0;
 
+  let gate1Done = false;
+  let whiteoutTimer = 0;
+  let gate2Charge = 0;
+  let gate2SubTriggered = false;
+  let gate2Broken = false;
+  let shardExplosion = 0;
+  let gate3Charge = 0;
+  let gate3Breached = false;
+  let uiGateHoldActive = false;
+
   const schedule: RenderSchedule = { stageA: 0, stageB: 0, blend: 0 };
 
-  // Pre-allocated internal telemetry state
   const telemetry: EngineTelemetry = {
     progress: 0,
     targetProgress: 0,
     velocity: 0,
     stageIndex: 0,
     meltRatio: 0,
+    gate1Done: false,
+    gate2Charge: 0,
+    gate2Broken: false,
+    gate3Charge: 0,
+    activeGatePrompt: 'gate1',
     fps: 60,
     dpr: initialDpr,
     hoveredProjectId: null,
@@ -171,6 +221,7 @@ export function createSignalZeroEngine(
   let lastEmittedCursor: CursorMode | null = null;
   let lastEmittedReady = false;
   let lastEmittedLoad = -1;
+  let lastEmittedGate: ActiveGatePrompt = 'gate1';
 
   const buildSnapshot = (): EngineTelemetry => ({
     ...telemetry,
@@ -189,9 +240,10 @@ export function createSignalZeroEngine(
       telemetry.skyMode !== lastEmittedSky ||
       telemetry.cursorMode !== lastEmittedCursor ||
       telemetry.assetsReady !== lastEmittedReady ||
-      telemetry.loadProgress !== lastEmittedLoad;
+      telemetry.loadProgress !== lastEmittedLoad ||
+      telemetry.activeGatePrompt !== lastEmittedGate;
 
-    const minInterval = telemetry.progress >= 0.66 ? 16 : 45;
+    const minInterval = telemetry.progress >= 0.66 || telemetry.activeGatePrompt ? 24 : 45;
     if (!force && !discreteChanged && now - lastEmitMs < minInterval) return;
 
     lastEmitMs = now;
@@ -203,6 +255,7 @@ export function createSignalZeroEngine(
     lastEmittedCursor = telemetry.cursorMode;
     lastEmittedReady = telemetry.assetsReady;
     lastEmittedLoad = telemetry.loadProgress;
+    lastEmittedGate = telemetry.activeGatePrompt;
 
     onTelemetry(buildSnapshot());
   };
@@ -225,34 +278,42 @@ export function createSignalZeroEngine(
     stage4.resize(currWidth, currHeight);
     stage5.resize(currWidth, currHeight);
     compositePass.resize(currWidth, currHeight, nextDpr);
+    narrativeText.setAspectScale(currWidth / Math.max(currHeight, 1));
   };
 
-  // Trigger async asset loading + GPU pre-upload + shader precompile
-  void vault
-    .loadAll(renderer, (pct) => {
+  void Promise.all([
+    vault.loadAll(renderer, (pct) => {
       if (disposed) return;
       telemetry.loadProgress = pct;
       emitTelemetry(true);
-    })
-    .then(() => {
-      if (disposed) return;
-      stage1.attachAssets(vault);
-      stage2.attachAssets(vault);
-      stage3.attachAssets(vault);
-      stage4.attachAssets(vault);
-      stage5.attachAssets(vault);
+    }),
+    stage5.preparePlate(renderer),
+  ]).then(() => {
+    if (disposed) return;
+    stage1.attachAssets(vault);
+    stage2.attachAssets(vault);
+    stage3.attachAssets(vault);
+    stage4.attachAssets(vault);
+    stage5.attachAssets(vault);
 
-      stage1.precompile(renderer);
-      stage2.precompile(renderer);
-      stage3.precompile(renderer);
-      stage4.precompile(renderer);
-      stage5.precompile(renderer);
-      compositePass.precompile(renderer);
+    stage1.precompile(renderer);
+    stage2.precompile(renderer);
+    stage3.precompile(renderer);
+    stage4.precompile(renderer);
+    stage5.precompile(renderer);
+    compositePass.precompile(renderer);
 
-      telemetry.assetsReady = true;
-      telemetry.loadProgress = 100;
-      emitTelemetry(true);
-    });
+    telemetry.assetsReady = true;
+    telemetry.loadProgress = 100;
+    emitTelemetry(true);
+  });
+
+  const unlockAudioOnGesture = () => {
+    if (audioEnabled) {
+      AudioEngine.unlock();
+      AudioEngine.setStageAmbient(telemetry.stageIndex);
+    }
+  };
 
   const updatePointerFromEvent = (e: PointerEvent) => {
     const rect = canvas.getBoundingClientRect();
@@ -265,14 +326,12 @@ export function createSignalZeroEngine(
       prevPointerUvX = u;
       prevPointerUvY = v;
     }
-    const speed = Math.min(1, Math.hypot(u - pointerUvX, v - pointerUvY) * 18);
 
     pointerUvX = u;
     pointerUvY = v;
     pointerNdcX = u * 2 - 1;
     pointerNdcY = v * 2 - 1;
     pointerMoved = true;
-    pointerSpeed = Math.max(pointerSpeed, speed);
     lastPointerEventMs = performance.now();
   };
 
@@ -285,7 +344,7 @@ export function createSignalZeroEngine(
     const prevHoverSpire = stage5.hoveredSpire;
     const nextHover = stage5.raycastHover(pointerNdcX, pointerNdcY, isCitadel);
     if ((nextHover && nextHover !== prevHover) || (stage5.hoveredSpire && !prevHoverSpire)) {
-      audio.playHoverChime();
+      AudioEngine.play('fx_ui_click', 1.15);
     }
 
     if (
@@ -300,13 +359,14 @@ export function createSignalZeroEngine(
       if (now - lastDragRippleMs > 180) {
         if (stage5.triggerOceanRippleAt(pointerNdcX, pointerNdcY)) {
           lastDragRippleMs = now;
-          audio.playWaterPluck();
+          AudioEngine.play('fx_ui_click', 0.72);
         }
       }
     }
   };
 
   const onPointerDown = (e: PointerEvent) => {
+    unlockAudioOnGesture();
     updatePointerFromEvent(e);
     if (e.target === canvas) {
       pointerDown = true;
@@ -328,20 +388,20 @@ export function createSignalZeroEngine(
       const picked = stage5.pickTargetAt(pointerNdcX, pointerNdcY);
       if (picked?.type === 'spire') {
         api.setSpireOpen(!stage5.spireOpen);
-        audio.playClickChime();
+        AudioEngine.play('fx_ui_confirm');
       } else if (picked?.type === 'project') {
         if (stage5.selectedProjectId === picked.id) {
           api.triggerPavilionToy(picked.id);
         } else {
           api.selectProject(picked.id);
-          audio.playClickChime();
+          AudioEngine.play('fx_ui_confirm');
         }
       } else if (stage5.selectedProjectId !== null) {
         api.selectProject(null);
       } else if (stage5.spireOpen) {
         api.setSpireOpen(false);
       } else if (stage5.triggerOceanRippleAt(pointerNdcX, pointerNdcY)) {
-        audio.playWaterPluck();
+        AudioEngine.play('fx_ui_click', 0.75);
       }
     }
   };
@@ -366,6 +426,7 @@ export function createSignalZeroEngine(
   window.addEventListener('pointerdown', onPointerDown, { passive: true });
   window.addEventListener('pointerup', onPointerUp, { passive: true });
   window.addEventListener('resize', onWindowResize);
+  window.addEventListener('wheel', unlockAudioOnGesture, { passive: true, once: true });
 
   const resolveRenderSchedule = (t: number, out: RenderSchedule) => {
     for (let i = 0; i < STAGE_BOUNDARIES.length; i++) {
@@ -394,8 +455,10 @@ export function createSignalZeroEngine(
     t: number,
     vel: number,
     dt: number,
-    pointerActive: boolean
+    pointerActive: boolean,
+    isPrimary: boolean
   ) => {
+    const activeText = isPrimary ? narrativeText : undefined;
     switch (stageId) {
       case 0:
         stage1.render(
@@ -411,17 +474,41 @@ export function createSignalZeroEngine(
           prevPointerUvX,
           prevPointerUvY,
           pointerActive,
-          pointerDown
+          pointerDown,
+          activeText,
+          t < 0.05
         );
         break;
       case 1:
-        stage2.render(renderer, target, t, vel, elapsed, dt, pointerNdcX, pointerNdcY);
+        stage2.render(
+          renderer,
+          target,
+          t,
+          vel,
+          elapsed,
+          dt,
+          pointerNdcX,
+          pointerNdcY,
+          gate2Charge,
+          gate2Broken,
+          shardExplosion,
+          activeText
+        );
         break;
       case 2:
-        stage3.render(renderer, target, t, elapsed, dt, pointerNdcX, pointerNdcY);
+        stage3.render(renderer, target, t, elapsed, dt, pointerNdcX, pointerNdcY, activeText);
         break;
       case 3:
-        stage4.render(renderer, target, t, elapsed, pointerNdcX, pointerNdcY);
+        stage4.render(
+          renderer,
+          target,
+          t,
+          elapsed,
+          pointerNdcX,
+          pointerNdcY,
+          gate3Charge,
+          activeText
+        );
         break;
       default:
         stage5.render(
@@ -457,14 +544,91 @@ export function createSignalZeroEngine(
     const t = virtualScroll.current;
     const vel = virtualScroll.velocity;
 
+    // Stream 3 tiles/frame of the 2560x1440 Citadel plate during Stages 1-4
+    if (t < 0.66) {
+      stage5.tickTextureUpload(3);
+    }
+
+    // Earned Gate 1: Tracing frost past 45% triggers ice crack + 0.45s sunlit whiteout flash into Act I
+    if (t < 0.05 && !gate1Done && stage1.meltRatio >= 0.45) {
+      gate1Done = true;
+      whiteoutTimer = 0.45;
+      AudioEngine.play('fx_ice_crack');
+      virtualScroll.jumpTo(0.068, false);
+    } else if (t < 0.015 && stage1.meltRatio < 0.25) {
+      gate1Done = false;
+    }
+    if (whiteoutTimer > 0) {
+      whiteoutTimer = Math.max(0, whiteoutTimer - dt);
+    }
+    const whiteout = whiteoutTimer > 0 ? Math.sin((whiteoutTimer / 0.45) * Math.PI) : 0;
+
+    // Earned Gate 2: Holding orb/button between 0.16..0.22 inverts daylight -> crimson + shatters splinters
+    const inGate2Zone = t >= 0.16 && t < 0.22 && !gate2Broken;
+    if (inGate2Zone && (pointerDown || uiGateHoldActive)) {
+      if (!gate2SubTriggered && gate2Charge > 0.05) {
+        gate2SubTriggered = true;
+        AudioEngine.play('fx_sub_boom');
+      }
+      gate2Charge = Math.min(1, gate2Charge + dt * 1.25);
+      if (gate2Charge >= 1) {
+        gate2Broken = true;
+        shardExplosion = 1.0;
+        AudioEngine.play('fx_glass_shatter');
+        virtualScroll.jumpTo(0.235, false);
+      }
+    } else if (!gate2Broken) {
+      gate2Charge = Math.max(0, gate2Charge - dt * 1.6);
+      if (gate2Charge <= 0.02) gate2SubTriggered = false;
+      if (t >= 0.22 && t < 0.33) {
+        gate2Broken = true;
+        shardExplosion = 1.0;
+        AudioEngine.play('fx_glass_shatter');
+      }
+    }
+    if (t < 0.14) {
+      gate2Broken = false;
+      gate2Charge = 0;
+      gate2SubTriggered = false;
+    }
+    if (shardExplosion > 0) {
+      shardExplosion = Math.max(0, shardExplosion - dt * 1.15);
+    }
+
+    // Earned Gate 3: Holding concentric aperture in Stage 4 blasts through clouds onto Citadel
+    const inGate3Zone = t >= 0.56 && t < 0.65 && !gate3Breached;
+    if (inGate3Zone && (pointerDown || uiGateHoldActive)) {
+      gate3Charge = Math.min(1, gate3Charge + dt * 1.25);
+      if (gate3Charge >= 1) {
+        gate3Breached = true;
+        AudioEngine.play('fx_cinematic_hit');
+        AudioEngine.play('fx_whoosh');
+        virtualScroll.jumpTo(0.72, false);
+      }
+    } else if (!gate3Breached) {
+      gate3Charge = Math.max(0, gate3Charge - dt * 1.5);
+    }
+    if (t < 0.5) {
+      gate3Breached = false;
+      gate3Charge = 0;
+    }
+
+    // Scrub 3D WebGL WorldNarrativeText across all 8 narrative beats
+    const beatInfo = resolveNarrativeBeat(t);
+    narrativePos.set(0, 0, -0.35);
+    narrativeText.setBeat(beatInfo.id, beatInfo.localProgress, vel, narrativePos);
+
     const pointerActive = pointerMoved || pointerDown || nowMs - lastPointerEventMs < 60;
     resolveRenderSchedule(t, schedule);
 
-    // Trigger 280ms optical continuity pulse when crossing stage handoff boundaries
     const primaryStage = schedule.blend > 0.5 ? schedule.stageB : schedule.stageA;
     if (primaryStage !== prevPrimaryStage) {
       prevPrimaryStage = primaryStage;
       opticalPulseTimer = 0.28;
+      if (audioEnabled) {
+        AudioEngine.setStageAmbient(primaryStage);
+        if (primaryStage > 0) AudioEngine.play('fx_whoosh', 0.95);
+      }
     }
     if (opticalPulseTimer > 0) {
       opticalPulseTimer = Math.max(0, opticalPulseTimer - dt);
@@ -479,21 +643,20 @@ export function createSignalZeroEngine(
     const timerPulse = opticalPulseTimer > 0 ? Math.sin((opticalPulseTimer / 0.28) * Math.PI) : 0;
     const opticalPulse = Math.min(1, Math.max(boundaryPulse * 0.85, timerPulse));
 
-    renderStage(schedule.stageA, stageFboA, t, vel, dt, pointerActive);
+    const stageAIsPrimary = schedule.blend <= 0.5;
+    renderStage(schedule.stageA, stageFboA, t, vel, dt, pointerActive, stageAIsPrimary);
     if (schedule.blend > 0.001 && schedule.stageB !== schedule.stageA) {
-      renderStage(schedule.stageB, stageFboB, t, vel, dt, pointerActive);
+      renderStage(schedule.stageB, stageFboB, t, vel, dt, pointerActive, !stageAIsPrimary);
     }
 
-    // Controlled warm-daylight exposure ramp in Stage 4 into Stage 5 + optical boundary lift
     const baseExposure = t >= 0.52 && t <= 0.72 ? stage4.getExposure(t) : t > 0.72 ? 1.1 : 1.08;
-    const exposure = baseExposure + opticalPulse * 0.14;
-
-    const vignette = THREE.MathUtils.lerp(0.36, 0.14, smoothstep(0.62, 0.72, t));
+    const exposure = baseExposure + opticalPulse * 0.12;
+    const vignette = THREE.MathUtils.lerp(0.28, 0.12, smoothstep(0.62, 0.72, t));
     const warpCa =
       (t >= 0.52 && t <= 0.68
-        ? Math.sin(((t - 0.52) / 0.16) * Math.PI) * (0.012 + Math.abs(vel) * 0.025)
-        : Math.abs(vel) * 0.008) +
-      opticalPulse * 0.032;
+        ? Math.sin(((t - 0.52) / 0.16) * Math.PI) * (0.01 + Math.abs(vel) * 0.022)
+        : Math.abs(vel) * 0.007) +
+      opticalPulse * 0.026;
 
     compositePass.render(
       renderer,
@@ -504,7 +667,8 @@ export function createSignalZeroEngine(
       vignette,
       warpCa,
       exposure,
-      opticalPulse
+      opticalPulse,
+      whiteout
     );
 
     const stageIdx = computeStageIndex(t);
@@ -515,11 +679,25 @@ export function createSignalZeroEngine(
         ? 'inspect_building'
         : SIGNAL_ZERO_STAGES[stageIdx].defaultCursor;
 
+    const activeGatePrompt: ActiveGatePrompt =
+      t < 0.05 && !gate1Done
+        ? 'gate1'
+        : inGate2Zone
+          ? 'gate2'
+          : inGate3Zone
+            ? 'gate3'
+            : null;
+
     telemetry.progress = t;
     telemetry.targetProgress = virtualScroll.target;
     telemetry.velocity = vel;
     telemetry.stageIndex = stageIdx;
     telemetry.meltRatio = stage1.meltRatio;
+    telemetry.gate1Done = gate1Done;
+    telemetry.gate2Charge = gate2Charge;
+    telemetry.gate2Broken = gate2Broken;
+    telemetry.gate3Charge = gate3Charge;
+    telemetry.activeGatePrompt = activeGatePrompt;
     telemetry.fps = adaptiveQuality.getFps();
     telemetry.dpr = adaptiveQuality.getDpr();
     telemetry.hoveredProjectId = hoveredId;
@@ -528,23 +706,26 @@ export function createSignalZeroEngine(
     telemetry.skyMode = stage5.currentSkyMode;
     telemetry.cursorMode = cursorMode;
 
-    audio.update(t, vel, pointerSpeed, stage3.currentBurnProgress);
     emitTelemetry();
 
     prevPointerUvX = pointerUvX;
     prevPointerUvY = pointerUvY;
     pointerMoved = false;
-    pointerSpeed *= 0.86;
   };
 
   const api: SignalZeroEngineAPI = {
     jumpToProgress: (progress: number, instant = false) => {
       virtualScroll.jumpTo(progress, instant);
+      if (progress >= 0.22) gate2Broken = true;
+      if (progress >= 0.05) gate1Done = true;
       if (instant) {
         stage5.snapCameraNextFrame();
         telemetry.progress = virtualScroll.current;
         telemetry.targetProgress = virtualScroll.target;
         telemetry.stageIndex = computeStageIndex(virtualScroll.current);
+        if (audioEnabled) {
+          AudioEngine.setStageAmbient(telemetry.stageIndex);
+        }
         emitTelemetry(true);
       }
     },
@@ -557,12 +738,14 @@ export function createSignalZeroEngine(
       stage5.selectProject(projectId);
       telemetry.selectedProjectId = stage5.selectedProjectId;
       telemetry.spireOpen = stage5.spireOpen;
+      AudioEngine.setMuffled(Boolean(projectId || stage5.spireOpen));
       emitTelemetry(true);
     },
     setSpireOpen: (open: boolean) => {
       stage5.setSpireOpen(open);
       telemetry.spireOpen = stage5.spireOpen;
       telemetry.selectedProjectId = stage5.selectedProjectId;
+      AudioEngine.setMuffled(Boolean(open || stage5.selectedProjectId));
       emitTelemetry(true);
     },
     setSkyMode: (mode: SkyMode | null) => {
@@ -574,10 +757,35 @@ export function createSignalZeroEngine(
     },
     triggerPavilionToy: (projectId: string) => {
       stage5.triggerPavilionToy(projectId);
-      audio.playToyFeedback(projectId);
+      AudioEngine.play('fx_ui_confirm', 1.15);
     },
-    setAudioEnabled: (enabled: boolean) => audio.setAudioEnabled(enabled),
-    isAudioEnabled: () => audio.isAudioEnabled(),
+    panCitadel: (dx: number, dy: number) => {
+      stage5.panBy(dx, dy);
+    },
+    zoomCitadel: (delta: number) => {
+      stage5.zoomBy(delta);
+    },
+    resetCitadelView: () => {
+      stage5.resetView();
+      telemetry.selectedProjectId = null;
+      telemetry.spireOpen = false;
+      AudioEngine.setMuffled(false);
+      emitTelemetry(true);
+    },
+    setGateHold: (active: boolean) => {
+      if (active) unlockAudioOnGesture();
+      uiGateHoldActive = active;
+    },
+    setAudioEnabled: async (enabled: boolean) => {
+      audioEnabled = enabled;
+      AudioEngine.setMuted(!enabled);
+      if (enabled) {
+        AudioEngine.unlock();
+        AudioEngine.setStageAmbient(telemetry.stageIndex);
+      }
+      return !AudioEngine.isMuted();
+    },
+    isAudioEnabled: () => audioEnabled && !AudioEngine.isMuted(),
     getTelemetry: () => buildSnapshot(),
     dispose: () => {
       if (disposed) return;
@@ -589,13 +797,14 @@ export function createSignalZeroEngine(
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('resize', onWindowResize);
+      window.removeEventListener('wheel', unlockAudioOnGesture);
 
       if (window.__SIGNAL_ZERO__ === debugHandle) {
         delete window.__SIGNAL_ZERO__;
       }
 
       virtualScroll.dispose();
-      audio.dispose();
+      narrativeText.dispose();
       stage1.dispose();
       stage2.dispose();
       stage3.dispose();

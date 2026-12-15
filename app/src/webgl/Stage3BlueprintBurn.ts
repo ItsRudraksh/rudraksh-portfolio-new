@@ -4,6 +4,7 @@ import burnVert from '../shaders/burn.vert.glsl';
 import burnFrag from '../shaders/burn.frag.glsl';
 import type { AssetVault } from './AssetVault';
 import { createBlueprintTextures, type BlueprintTextureBundle } from './BlueprintTextures';
+import type { WorldNarrativeText } from './TextPass';
 
 function createFallbackNoiseLut(): THREE.DataTexture {
   const size = 64;
@@ -36,14 +37,14 @@ interface PlateSpec {
 }
 
 const PLATE_SPECS: PlateSpec[] = [
-  { pos: [-2.18, 0.72, 0.35], rot: [0.16, 0.38, -0.14], scale: 0.9, burnOffset: -0.04, seed: 0.11, texIndex: 0 },
-  { pos: [2.48, 1.02, 0.15], rot: [0.14, -0.42, 0.12], scale: 0.98, burnOffset: 0.02, seed: 0.27, texIndex: 1 },
-  { pos: [-1.45, -0.12, 0.88], rot: [-0.14, 0.32, 0.14], scale: 0.9, burnOffset: 0.04, seed: 0.43, texIndex: 2 },
-  { pos: [2.15, -0.82, 0.85], rot: [-0.18, -0.36, -0.15], scale: 0.96, burnOffset: -0.02, seed: 0.59, texIndex: 3 },
-  { pos: [0.05, 1.52, -1.2], rot: [0.24, 0.06, -0.06], scale: 1.04, burnOffset: 0.01, seed: 0.71, texIndex: 4 },
-  { pos: [-3.45, 0.52, -1.75], rot: [0.08, 0.54, 0.09], scale: 1.08, burnOffset: -0.05, seed: 0.83, texIndex: 5 },
-  { pos: [3.48, 0.05, -1.85], rot: [0.1, -0.54, -0.08], scale: 1.12, burnOffset: 0.05, seed: 0.94, texIndex: 6 },
-  { pos: [0.42, -1.05, -1.35], rot: [-0.24, -0.12, 0.06], scale: 0.96, burnOffset: -0.01, seed: 0.37, texIndex: 7 },
+  { pos: [-2.68, 0.92, 0.35], rot: [0.16, 0.38, -0.14], scale: 0.88, burnOffset: -0.04, seed: 0.11, texIndex: 0 },
+  { pos: [2.72, 1.08, 0.15], rot: [0.14, -0.42, 0.12], scale: 0.94, burnOffset: 0.02, seed: 0.27, texIndex: 1 },
+  { pos: [-2.35, -0.72, 0.78], rot: [-0.14, 0.32, 0.14], scale: 0.88, burnOffset: 0.04, seed: 0.43, texIndex: 2 },
+  { pos: [2.45, -0.95, 0.78], rot: [-0.18, -0.36, -0.15], scale: 0.92, burnOffset: -0.02, seed: 0.59, texIndex: 3 },
+  { pos: [0.05, 1.78, -1.2], rot: [0.24, 0.06, -0.06], scale: 1.02, burnOffset: 0.01, seed: 0.71, texIndex: 4 },
+  { pos: [-3.65, 0.32, -1.75], rot: [0.08, 0.54, 0.09], scale: 1.04, burnOffset: -0.05, seed: 0.83, texIndex: 5 },
+  { pos: [3.68, 0.05, -1.85], rot: [0.1, -0.54, -0.08], scale: 1.08, burnOffset: 0.05, seed: 0.94, texIndex: 6 },
+  { pos: [0.18, -1.58, -1.35], rot: [-0.24, -0.12, 0.06], scale: 0.92, burnOffset: -0.01, seed: 0.37, texIndex: 7 },
 ];
 
 /**
@@ -285,7 +286,8 @@ export class Stage3BlueprintBurn {
     elapsed: number,
     _dt: number,
     pointerNdcX: number,
-    pointerNdcY: number
+    pointerNdcY: number,
+    narrativeText?: WorldNarrativeText
   ): void {
     // Mid-burn around t = 0.42..0.44
     const localT = Math.max(0, Math.min(1, (progress - 0.33) / 0.19));
@@ -316,6 +318,10 @@ export class Stage3BlueprintBurn {
     this.camera.position.y = pointerNdcY * 0.18;
     this.camera.position.z = 5.6 - localT * 0.7;
     this.camera.lookAt(0, 0, 0);
+
+    if (narrativeText && narrativeText.mesh.parent !== this.scene) {
+      this.scene.add(narrativeText.mesh);
+    }
 
     renderer.setRenderTarget(outputTarget);
     renderer.clear();

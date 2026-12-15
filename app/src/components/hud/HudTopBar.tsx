@@ -1,7 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
-import { Volume2, VolumeX } from 'lucide-react';
+import { FileText, Volume2, VolumeX } from 'lucide-react';
 import {
   Tooltip,
   TooltipContent,
@@ -15,55 +14,95 @@ export interface HudTopBarProps {
   audioEnabled: boolean;
   onToggleAudio: () => void | Promise<void>;
   onJumpToStage: (stageIndex: number, instant?: boolean) => void;
+  onToggleIndex: () => void;
 }
 
+/**
+ * Razor-thin V4 top bar: wordmark (left), minimal progress ruler + act dots,
+ * audio mute toggle, and Index / CV toggle (right).
+ */
 export function HudTopBar({
   telemetry,
   audioEnabled,
   onToggleAudio,
   onJumpToStage,
+  onToggleIndex,
 }: HudTopBarProps) {
   const activeStage = telemetry.stageIndex;
-  const roundedFps = Math.max(0, Math.round(telemetry.fps));
-  const isDebug =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('debug') === '1';
+  const isLightBackdrop =
+    (telemetry.progress >= 0.045 && telemetry.progress < 0.17) ||
+    (telemetry.progress >= 0.54 && telemetry.progress < 0.66);
 
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:gap-4 sm:px-6 sm:pt-5">
-      {/* Edge-less atmospheric top-left corner scrim for contrast over bright frost/sky */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed top-0 left-0 -z-10 h-44 w-80 sm:h-52 sm:w-[440px]"
-        style={{
-          background:
-            'radial-gradient(ellipse 80% 75% at 0% 0%, rgba(5, 10, 8, 0.72) 0%, rgba(5, 10, 8, 0.28) 52%, rgba(5, 10, 8, 0) 94%)',
-        }}
-      />
-
-      {/* Top-Left Frameless Wordmark */}
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-3 pt-[max(0.65rem,env(safe-area-inset-top))] sm:gap-4 sm:px-6 sm:pt-3.5">
+      {/* Left: Frameless Wordmark */}
       <button
         type="button"
         onClick={() => onJumpToStage(0)}
         aria-label="Rudraksh Kapoor, jump to Act I"
-        className="pointer-events-auto group flex shrink-0 flex-col items-start text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#10E080]"
+        className="pointer-events-auto group flex shrink-0 items-center gap-2.5 text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#10E080]"
       >
-        <span className="font-display text-[15px] sm:text-lg font-semibold leading-none text-[#F4F8F5] signal-text-shadow whitespace-nowrap transition-colors duration-150 group-hover:text-[#10E080]">
+        <span
+          className={cn(
+            'font-display text-sm sm:text-[15px] font-semibold leading-none whitespace-nowrap transition-colors duration-200',
+            isLightBackdrop
+              ? 'text-[#0F172A] group-hover:text-[#0F766E]'
+              : 'text-[#F4F8F5] signal-sub-shadow group-hover:text-[#10E080]'
+          )}
+        >
           Rudraksh Kapoor
-        </span>
-        <span className="hidden sm:block mt-1 font-mono text-xs tracking-[0.02em] text-[#DCE8E0]/92 signal-sub-shadow whitespace-nowrap">
-          Software &amp; WebGL · Ambala, IN
         </span>
       </button>
 
-      {/* Top-Right Slim Glass Pill: Audio Toggle & Stage Scrubber (?debug=1 adds telemetry) */}
-      <div
-        className={cn(
-          'pointer-events-auto flex items-center gap-1 rounded-full border border-white/15 bg-[#07110d]/72 px-1.5 py-1 backdrop-blur-xl sm:gap-2 sm:px-2',
-          'shadow-[0_8px_24px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.16)]'
-        )}
-      >
-        {/* Audio Mute / Unmute Toggle */}
+      {/* Center: Minimal Progress Ruler (desktop) */}
+      <div className="pointer-events-auto hidden md:flex items-center gap-2.5">
+        <div
+          className={cn(
+            'relative h-[2px] w-28 overflow-hidden rounded-full',
+            isLightBackdrop ? 'bg-slate-900/15' : 'bg-white/18'
+          )}
+        >
+          <div
+            className="h-full w-full origin-left bg-[#10E080] transition-transform duration-75"
+            style={{ transform: `scaleX(${Math.max(0.03, telemetry.progress)})` }}
+          />
+        </div>
+        <nav aria-label="Act scrubber" className="flex items-center gap-1">
+          {SIGNAL_ZERO_STAGES.map((stage) => {
+            const isActive = stage.index === activeStage;
+            return (
+              <Tooltip key={stage.id}>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => onJumpToStage(stage.index)}
+                    aria-label={`Jump to ${stage.label}`}
+                    aria-current={isActive ? 'step' : undefined}
+                    className="flex h-4 w-4 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-[#10E080]"
+                  >
+                    <span
+                      className={cn(
+                        'block rounded-full transition-all duration-150',
+                        isActive
+                          ? 'h-2 w-2 bg-[#10E080] shadow-[0_0_8px_rgba(16,224,128,0.85)]'
+                          : isLightBackdrop
+                            ? 'h-1 w-1 bg-slate-900/35 hover:bg-slate-900/70'
+                            : 'h-1 w-1 bg-white/35 hover:bg-white/75'
+                      )}
+                    />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  <span className="font-mono text-xs">{stage.label}</span>
+                </TooltipContent>
+              </Tooltip>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Right: Audio Mute Toggle + Index / CV */}
+      <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-white/15 bg-[#07110d]/72 px-1.5 py-1 backdrop-blur-xl shadow-[0_6px_20px_rgba(0,0,0,0.22)]">
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -72,16 +111,16 @@ export function HudTopBar({
               aria-label={audioEnabled ? 'Mute soundscape' : 'Enable soundscape'}
               aria-pressed={audioEnabled}
               className={cn(
-                'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-[transform,colors,background-color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#10E080]',
+                'flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-[transform,colors,background-color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-[#10E080]',
                 audioEnabled
                   ? 'border-[#10E080]/55 bg-[#10E080]/18 text-[#10E080]'
                   : 'border-white/15 bg-white/5 text-[#B4C7BD] hover:text-[#F4F8F5]'
               )}
             >
               {audioEnabled ? (
-                <Volume2 className="h-3.5 w-3.5" />
+                <Volume2 className="h-3 w-3" />
               ) : (
-                <VolumeX className="h-3.5 w-3.5" />
+                <VolumeX className="h-3 w-3" />
               )}
             </button>
           </TooltipTrigger>
@@ -94,64 +133,20 @@ export function HudTopBar({
 
         <span aria-hidden="true" className="h-3.5 w-px bg-white/15" />
 
-        {/* Debug-only Telemetry (?debug=1) */}
-        {isDebug && (
-          <>
-            <div className="flex items-center gap-2 px-1 font-mono text-xs tabular-nums whitespace-nowrap">
-              <span className="text-[#F4F8F5]">
-                t={telemetry.progress.toFixed(2)}
-              </span>
-              <span className="hidden md:inline text-[#10E080]">
-                {roundedFps} FPS
-              </span>
-            </div>
-            <span aria-hidden="true" className="h-3.5 w-px bg-white/15" />
-          </>
-        )}
-
-        {/* Interactive 6-Stage Scrubber */}
-        <nav
-          aria-label="Act scrubber"
-          className="flex items-center gap-0.5 sm:gap-1"
+        <button
+          type="button"
+          onClick={onToggleIndex}
+          aria-pressed={telemetry.spireOpen}
+          className={cn(
+            'inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-mono text-[11px] transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-[#10E080]',
+            telemetry.spireOpen
+              ? 'bg-[#10E080]/20 text-[#10E080]'
+              : 'text-[#DCE8E0] hover:bg-white/10 hover:text-white'
+          )}
         >
-          {SIGNAL_ZERO_STAGES.map((stage) => {
-            const isActive = stage.index === activeStage;
-            const numLabel = `0${stage.index + 1}`;
-            return (
-              <Tooltip key={stage.id}>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={() => onJumpToStage(stage.index)}
-                    aria-label={`Jump to ${stage.label}`}
-                    aria-current={isActive ? 'step' : undefined}
-                    className={cn(
-                      'relative flex h-7 min-w-[26px] items-center justify-center rounded-full px-1 font-mono text-xs tabular-nums transition-[transform,color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] sm:min-w-7 sm:px-2 focus-visible:outline-2 focus-visible:outline-[#10E080]',
-                      isActive
-                        ? 'text-[#10E080] font-medium'
-                        : 'text-[#B4C7BD] hover:text-[#F4F8F5]'
-                    )}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="hud-stage-active-pill"
-                        transition={{
-                          duration: 0.22,
-                          ease: [0.23, 1, 0.32, 1],
-                        }}
-                        className="absolute inset-0 rounded-full border border-[#10E080]/55 bg-[#10E080]/18"
-                      />
-                    )}
-                    <span className="relative z-10">{numLabel}</span>
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  <span className="font-mono text-xs">{stage.label}</span>
-                </TooltipContent>
-              </Tooltip>
-            );
-          })}
-        </nav>
+          <FileText className="h-3 w-3" />
+          <span>Index / CV</span>
+        </button>
       </div>
     </header>
   );

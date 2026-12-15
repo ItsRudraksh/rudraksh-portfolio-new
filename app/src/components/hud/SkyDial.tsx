@@ -34,8 +34,8 @@ export function SkyDial({ visible, skyMode, onSetSkyMode }: SkyDialProps) {
       className={cn(
         'pointer-events-auto fixed z-30 flex items-center gap-1 rounded-full border border-white/15 bg-[#07110d]/72 p-1 backdrop-blur-xl',
         'shadow-[0_8px_24px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.16)]',
-        'top-[max(3.5rem,calc(env(safe-area-inset-top)+2.85rem))] right-3',
-        'md:top-auto md:bottom-5 md:right-6 md:left-auto md:translate-x-0'
+        'top-[max(3.1rem,calc(env(safe-area-inset-top)+2.6rem))] right-3',
+        'md:top-auto md:bottom-6 md:left-1/2 md:right-auto md:-translate-x-1/2'
       )}
     >
       {SKY_MODES.map(({ mode, label, icon }) => {

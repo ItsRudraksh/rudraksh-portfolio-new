@@ -6,6 +6,7 @@ import frostFrag from '../shaders/frost.frag.glsl';
 import matcapRimVert from '../shaders/matcapRim.vert.glsl';
 import matcapRimFrag from '../shaders/matcapRim.frag.glsl';
 import type { AssetVault } from './AssetVault';
+import type { WorldNarrativeText } from './TextPass';
 
 function createFallbackTexture(r: number, g: number, b: number): THREE.DataTexture {
   const data = new Uint8Array([r, g, b, 255]);
@@ -20,9 +21,9 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 /**
- * Stage 1 — The Frost Gate (t: 0.00 -> 0.16)
- * 256x256 FBO ping-pong trail buffer melting frost.webp + frost_normal.webp
- * over an obsidian-emerald void + sculptural 3D monolith.
+ * Stage 1 — Gate 1 & Act I Bright Daylight Contrast (t: 0.00 -> 0.16)
+ * Soft matte crystalline frost with clean white circular guide ring over a
+ * warm cream daylight (#F5F2EA) studio with the warm skin-shaded anatomical hand.
  */
 export class Stage1FrostGate {
   private readonly trailSize = 256;
@@ -35,6 +36,7 @@ export class Stage1FrostGate {
   private sceneFBO: THREE.WebGLRenderTarget;
 
   private readonly orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly frostTextCam = new THREE.PerspectiveCamera(44, 16 / 9, 0.1, 20);
   private readonly quadGeo = new THREE.PlaneGeometry(2, 2);
 
   private readonly trailScene = new THREE.Scene();
@@ -42,11 +44,12 @@ export class Stage1FrostGate {
 
   private readonly frostScene = new THREE.Scene();
   private readonly frostMat: THREE.ShaderMaterial;
+  private readonly frostTextScene = new THREE.Scene();
 
   private readonly innerScene = new THREE.Scene();
   private readonly innerCam = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 40);
 
-  private readonly monolithMat: THREE.ShaderMaterial;
+  private readonly handMat: THREE.ShaderMaterial;
   private readonly monolithRoot = new THREE.Group();
   private fallbackMonolithGroup: THREE.Group | null = null;
   private loadedMonolithClone: THREE.Object3D | null = null;
@@ -61,7 +64,6 @@ export class Stage1FrostGate {
 
   private readonly fallbackFrostTex: THREE.DataTexture;
   private readonly fallbackNormalTex: THREE.DataTexture;
-  private readonly fallbackMatcapTex: THREE.DataTexture;
 
   // CPU 32x32 shadow grid to measure meltRatio without GPU readPixels stalls
   private readonly gridRes = 32;
@@ -92,9 +94,8 @@ export class Stage1FrostGate {
       stencilBuffer: false,
     });
 
-    this.fallbackFrostTex = createFallbackTexture(190, 225, 220);
+    this.fallbackFrostTex = createFallbackTexture(190, 210, 215);
     this.fallbackNormalTex = createFallbackTexture(128, 128, 255);
-    this.fallbackMatcapTex = createFallbackTexture(20, 120, 80);
 
     // Trail ping-pong pass
     this.trailMat = new THREE.ShaderMaterial({
@@ -119,7 +120,7 @@ export class Stage1FrostGate {
     trailQuad.frustumCulled = false;
     this.trailScene.add(trailQuad);
 
-    // Frost composite pass
+    // Frost composite pass (clean white circular guide over matte crystalline frost)
     this.frostMat = new THREE.ShaderMaterial({
       toneMapped: false,
       depthTest: false,
@@ -132,6 +133,7 @@ export class Stage1FrostGate {
         uRevealProgress: { value: 0 },
         uAspect: { value: width / Math.max(height, 1) },
         uTime: { value: 0 },
+        uGuideOpacity: { value: 1 },
       },
       vertexShader: fullscreenVert,
       fragmentShader: frostFrag,
@@ -140,8 +142,10 @@ export class Stage1FrostGate {
     frostQuad.frustumCulled = false;
     this.frostScene.add(frostQuad);
 
-    // Inner obsidian-emerald volumetric radial void backdrop
-    this.innerScene.background = new THREE.Color('#050A08');
+    this.frostTextCam.position.set(0, 0, 4.55);
+
+    // Warm cream daylight (#F5F2EA) studio backdrop in Act I
+    this.innerScene.background = new THREE.Color('#F5F2EA');
     this.backdropMat = new THREE.ShaderMaterial({
       toneMapped: false,
       depthTest: false,
@@ -155,13 +159,14 @@ export class Stage1FrostGate {
         uniform float uTime;
         varying vec2 vUv;
         void main() {
-          vec2 d = (vUv - 0.5) * vec2(1.4, 1.0);
+          vec2 d = (vUv - 0.5) * vec2(1.3, 1.0);
           float r = length(d);
-          float glow = exp(-r * r * 3.8);
-          float pulse = 0.92 + 0.08 * sin(uTime * 1.6);
-          vec3 voidCol = vec3(0.004, 0.012, 0.009);
-          vec3 auraCol = vec3(0.015, 0.16, 0.105) * glow * pulse;
-          gl_FragColor = vec4(voidCol + auraCol, 1.0);
+          float radial = exp(-r * r * 2.4);
+          float pulse = 0.98 + 0.02 * sin(uTime * 1.2);
+          vec3 creamCenter = vec3(0.9608, 0.9490, 0.9176); // #F5F2EA
+          vec3 creamEdge = vec3(0.875, 0.855, 0.805);
+          vec3 col = mix(creamEdge, creamCenter * pulse, clamp(radial * 0.9 + 0.15, 0.0, 1.0));
+          gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
@@ -170,44 +175,43 @@ export class Stage1FrostGate {
     backdropQuad.renderOrder = -10;
     this.innerScene.add(backdropQuad);
 
-    // Monolith MatCap + HDR Emerald Fresnel Rim material
-    this.monolithMat = new THREE.ShaderMaterial({
+    // Warm human skin subsurface + soft cream rim shader (replaces dark monolith)
+    this.handMat = new THREE.ShaderMaterial({
       toneMapped: false,
       uniforms: {
-        tMatcap: { value: this.fallbackMatcapTex },
-        uRimColor: { value: new THREE.Color('#10E080') },
-        uRimPower: { value: 2.35 },
-        uRimIntensity: { value: 2.1 },
-        uTime: { value: 0 },
+        uSkinBase: { value: new THREE.Color('#D9B39B') },
+        uSkinShadow: { value: new THREE.Color('#6B3B2E') },
+        uRimColor: { value: new THREE.Color('#FFF8EC') },
+        uRimPower: { value: 2.6 },
+        uSssStrength: { value: 0.48 },
       },
       vertexShader: matcapRimVert,
       fragmentShader: matcapRimFrag,
     });
 
-    const innerHemi = new THREE.HemisphereLight(0x90f5d0, 0x030806, 0.35);
-    const innerRim = new THREE.DirectionalLight(0x10e080, 1.4);
-    innerRim.position.set(2.5, 2.0, -3.0);
+    const innerHemi = new THREE.HemisphereLight(0xfffaf0, 0xbfa38e, 0.75);
+    const innerRim = new THREE.DirectionalLight(0xfff4e0, 1.5);
+    innerRim.position.set(2.5, 2.5, 3.0);
     this.innerScene.add(innerHemi, innerRim);
 
     this.buildFallbackMonolith();
     this.innerScene.add(this.monolithRoot);
 
-    // Subtle emerald floating motes
-    const moteCount = 96;
+    // Subtle sunlit dust motes
+    const moteCount = 64;
     const motePos = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
       motePos[i * 3] = (Math.random() - 0.5) * 6.5;
       motePos[i * 3 + 1] = (Math.random() - 0.5) * 4.5;
-      motePos[i * 3 + 2] = (Math.random() - 0.5) * 3.5 - 0.5;
+      motePos[i * 3 + 2] = (Math.random() - 0.5) * 3.0 - 0.2;
     }
     this.dustGeo = new THREE.BufferGeometry();
     this.dustGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
     this.dustMat = new THREE.PointsMaterial({
-      color: new THREE.Color('#10E080'),
-      size: 0.038,
+      color: new THREE.Color('#C8B08A'),
+      size: 0.03,
       transparent: true,
-      opacity: 0.65,
-      blending: THREE.AdditiveBlending,
+      opacity: 0.35,
       depthWrite: false,
     });
     const motes = new THREE.Points(this.dustGeo, this.dustMat);
@@ -221,18 +225,13 @@ export class Stage1FrostGate {
     const group = new THREE.Group();
     const coreGeo = new THREE.IcosahedronGeometry(0.95, 2);
     coreGeo.scale(0.68, 1.38, 0.68);
-    const coreMesh = new THREE.Mesh(coreGeo, this.monolithMat);
+    const coreMesh = new THREE.Mesh(coreGeo, this.handMat);
     group.add(coreMesh);
 
-    const ringGeoA = new THREE.TorusGeometry(1.42, 0.032, 14, 64);
-    const ringA = new THREE.Mesh(ringGeoA, this.monolithMat);
+    const ringGeoA = new THREE.TorusGeometry(1.42, 0.028, 14, 64);
+    const ringA = new THREE.Mesh(ringGeoA, this.handMat);
     ringA.rotation.set(0.45, 0.25, 0);
     group.add(ringA);
-
-    const ringGeoB = new THREE.TorusGeometry(1.78, 0.024, 12, 64);
-    const ringB = new THREE.Mesh(ringGeoB, this.monolithMat);
-    ringB.rotation.set(-0.58, 0.72, 0.2);
-    group.add(ringB);
 
     this.fallbackMonolithGroup = group;
     this.monolithRoot.add(group);
@@ -245,8 +244,8 @@ export class Stage1FrostGate {
         const u = (x + 0.5) / n - 0.5;
         const v = (y + 0.5) / n - 0.5;
         const r = Math.hypot(u * 1.4, v);
-        if (Math.abs(r - 0.195) < 0.035) {
-          this.meltGrid[y * n + x] = 0.12;
+        if (r < 0.08) {
+          this.meltGrid[y * n + x] = 0.08;
         }
       }
     }
@@ -278,44 +277,36 @@ export class Stage1FrostGate {
         const idx = gy * n + gx;
         let val = this.meltGrid[idx] * decay;
 
-        const px = ((gx + 0.5) / n - 0.5) * aspect;
-        const rCenter = Math.hypot(px, py);
-        if (Math.abs(rCenter - 0.195) < 0.03) {
-          val = Math.max(val, 0.12);
-        }
-
         if (active) {
+          const px = ((gx + 0.5) / n - 0.5) * aspect;
           const pax = px - ax;
           const pay = py - ay;
           const h = Math.max(0, Math.min(1, (pax * bax + pay * bay) / baLenSq));
           const dist = Math.hypot(pax - bax * h, pay - bay * h);
           if (dist < radius) {
             const stamp = 1.0 - dist / radius;
-            val = Math.max(val, Math.min(1, stamp * 1.6));
+            val = Math.max(val, Math.min(1, stamp * 1.65));
           }
         }
 
         this.meltGrid[idx] = val;
-        if (val > 0.35) meltedCells++;
+        if (val > 0.32) meltedCells++;
       }
     }
 
-    this.meltRatio = Math.min(1, meltedCells / (n * n * 0.42));
+    this.meltRatio = Math.min(1, meltedCells / (n * n * 0.34));
   }
 
   public attachAssets(vault: AssetVault): void {
-    if (vault.envMaps.warehouse) {
-      this.innerScene.environment = vault.envMaps.warehouse;
-      this.innerScene.environmentIntensity = 0.45;
+    if (vault.envMaps.studio) {
+      this.innerScene.environment = vault.envMaps.studio;
+      this.innerScene.environmentIntensity = 0.55;
     }
     if (vault.textures.frost) {
       this.frostMat.uniforms.tFrost.value = vault.textures.frost;
     }
     if (vault.textures.frostNormal) {
       this.frostMat.uniforms.tFrostNormal.value = vault.textures.frostNormal;
-    }
-    if (vault.textures.matcapEmerald) {
-      this.monolithMat.uniforms.tMatcap.value = vault.textures.matcapEmerald;
     }
 
     if (vault.models.loaderHandMonolith && !this.loadedMonolithClone) {
@@ -325,7 +316,7 @@ export class Stage1FrostGate {
       clone.traverse((child) => {
         const mesh = child as THREE.Mesh;
         if (mesh.isMesh) {
-          mesh.material = this.monolithMat;
+          mesh.material = this.handMat;
           mesh.frustumCulled = false;
         }
         if ((child as THREE.Bone).isBone && /^(thumb|index|middle|ring|pinky)_0[1-3]/i.test(child.name)) {
@@ -338,7 +329,6 @@ export class Stage1FrostGate {
         }
       });
 
-      // Normalize bounding height & center so rigged anatomical hand frames heroically
       clone.updateMatrixWorld(true);
       this.scratchBox.setFromObject(clone);
       this.scratchBox.getSize(this.scratchSize);
@@ -379,6 +369,8 @@ export class Stage1FrostGate {
     const aspect = w / h;
     this.innerCam.aspect = aspect;
     this.innerCam.updateProjectionMatrix();
+    this.frostTextCam.aspect = aspect;
+    this.frostTextCam.updateProjectionMatrix();
     this.trailMat.uniforms.uAspect.value = aspect;
     this.frostMat.uniforms.uAspect.value = aspect;
   }
@@ -396,12 +388,14 @@ export class Stage1FrostGate {
     prevPointerUvX: number,
     prevPointerUvY: number,
     pointerActive: boolean,
-    pointerDown: boolean
+    pointerDown: boolean,
+    narrativeText?: WorldNarrativeText,
+    showFrostTextOverlay = false
   ): void {
     const aspect = this.innerCam.aspect;
-    const brushRadius = pointerDown ? 0.12 : 0.088;
+    const brushRadius = pointerDown ? 0.125 : 0.092;
     const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
-    const decay = Math.exp(-0.16 * safeDt);
+    const decay = Math.exp(-0.14 * safeDt);
 
     // 1. Seed both trail targets on frame 0
     if (!this.trailSeeded) {
@@ -446,42 +440,60 @@ export class Stage1FrostGate {
       decay
     );
 
-    // 3. Animate emerald monolith & render 3D void into sceneFBO
+    // 3. Animate warm-skin hand in cream daylight & render into sceneFBO
     const localT = Math.max(0, Math.min(1, progress / 0.16));
-    this.monolithMat.uniforms.uTime.value = elapsed;
     this.backdropMat.uniforms.uTime.value = elapsed;
 
-    const curlDrive = Math.min(1, this.meltRatio * 0.65 + localT * 0.55);
+    const curlDrive = Math.min(1, this.meltRatio * 0.55 + localT * 0.55);
     for (let i = 0; i < this.fingerBones.length; i++) {
       const fb = this.fingerBones[i];
       fb.bone.rotation.x =
         fb.baseRotX + 0.08 + curlDrive * 0.22 + Math.sin(elapsed * 1.4 + fb.idx * 0.45) * 0.04;
     }
 
-    this.monolithRoot.position.y = -0.18 + Math.sin(elapsed * 1.15) * 0.05;
-    this.monolithRoot.rotation.y = Math.sin(elapsed * 0.42) * 0.24 + pointerNdcX * 0.3;
-    this.monolithRoot.rotation.x = Math.sin(elapsed * 0.6) * 0.05 - pointerNdcY * 0.15;
+    this.monolithRoot.position.set(0, -0.22 + Math.sin(elapsed * 1.15) * 0.04, 0.12);
+    this.monolithRoot.rotation.y = Math.sin(elapsed * 0.42) * 0.2 + pointerNdcX * 0.26;
+    this.monolithRoot.rotation.x = Math.sin(elapsed * 0.6) * 0.05 - pointerNdcY * 0.14;
 
-    this.innerCam.position.z = 4.55 - localT * 1.95;
-    this.innerCam.position.x = pointerNdcX * 0.18;
-    this.innerCam.position.y = 0.04 + pointerNdcY * 0.12;
+    this.innerCam.position.z = 4.55 - localT * 1.55;
+    this.innerCam.position.x = pointerNdcX * 0.16;
+    this.innerCam.position.y = 0.04 + pointerNdcY * 0.1;
     this.innerCam.lookAt(0, 0.02, 0);
+
+    if (narrativeText && !showFrostTextOverlay) {
+      if (narrativeText.mesh.parent !== this.innerScene) {
+        this.innerScene.add(narrativeText.mesh);
+      }
+    }
 
     renderer.setRenderTarget(this.sceneFBO);
     renderer.clear();
     renderer.render(this.innerScene, this.innerCam);
 
-    // 4. Composite frost sheet + trail melt + inner emerald void -> outputTarget
-    const scrollReveal = smoothstep(0.035, 0.155, progress);
-    const meltBonus = this.meltRatio > 0.45 ? (this.meltRatio - 0.45) * 0.35 : 0;
+    // 4. Composite frost sheet + white circular guide + inner daylight hand -> outputTarget
+    const scrollReveal = smoothstep(0.032, 0.105, progress);
+    const meltBonus = this.meltRatio > 0.42 ? (this.meltRatio - 0.42) * 0.5 : 0;
+    const reveal = Math.min(1, scrollReveal + meltBonus);
     this.frostMat.uniforms.tTrail.value = this.trailReadRT.texture;
     this.frostMat.uniforms.tScene.value = this.sceneFBO.texture;
-    this.frostMat.uniforms.uRevealProgress.value = Math.min(1, scrollReveal + meltBonus);
+    this.frostMat.uniforms.uRevealProgress.value = reveal;
     this.frostMat.uniforms.uTime.value = elapsed;
+    this.frostMat.uniforms.uGuideOpacity.value = showFrostTextOverlay ? 1.0 : 0.0;
 
     renderer.setRenderTarget(outputTarget);
     renderer.clear();
     renderer.render(this.frostScene, this.orthoCam);
+
+    // Render Gate 1 ("TRACE THE SIGNAL") cleanly over the frost surface
+    if (narrativeText && showFrostTextOverlay) {
+      if (narrativeText.mesh.parent !== this.frostTextScene) {
+        this.frostTextScene.add(narrativeText.mesh);
+      }
+      const prevAutoClear = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.render(this.frostTextScene, this.frostTextCam);
+      renderer.autoClear = prevAutoClear;
+    }
   }
 
   private swapTrailTargets(): void {
@@ -498,12 +510,11 @@ export class Stage1FrostGate {
     this.trailMat.dispose();
     this.frostMat.dispose();
     this.backdropMat.dispose();
-    this.monolithMat.dispose();
+    this.handMat.dispose();
     this.dustGeo.dispose();
     this.dustMat.dispose();
     this.fallbackFrostTex.dispose();
     this.fallbackNormalTex.dispose();
-    this.fallbackMatcapTex.dispose();
     if (this.fallbackMonolithGroup) {
       this.fallbackMonolithGroup.traverse((c) => {
         const m = c as THREE.Mesh;

@@ -1,11 +1,11 @@
 {
   "url": "http://127.0.0.1:4173",
-  "timestamp": "2026-12-15T11:00:13.367Z",
+  "timestamp": "2026-12-15T11:48:42.965Z",
   "errors": [],
   "warnings": [],
-  "totalBytes": 9088223,
-  "totalMB": 8.667,
-  "transferCount": 33,
+  "totalBytes": 10137189,
+  "totalMB": 9.668,
+  "transferCount": 46,
   "largestAssets": [
     {
       "url": "/assets/hdr/empty_warehouse_01_1k.hdr",
@@ -24,26 +24,26 @@
       "bytes": 1070932
     },
     {
-      "url": "/assets/index-Dvowm_yD.js",
-      "bytes": 616575
+      "url": "/assets/atlases/citadel_world_base.webp",
+      "bytes": 747760
     },
     {
-      "url": "/assets/three-BZFxnFlX.js",
-      "bytes": 534225
+      "url": "/assets/index-Br4gOg-V.js",
+      "bytes": 635633
+    },
+    {
+      "url": "/assets/three-8lKS595m.js",
+      "bytes": 560773
     },
     {
       "url": "/assets/textures/world_citadel_baseline.webp",
       "bytes": 526800
-    },
-    {
-      "url": "/assets/textures/noise_fbm_lut.png",
-      "bytes": 332719
     }
   ],
-  "fps": 59,
-  "engineFps": 59,
+  "fps": 60,
+  "engineFps": 60,
   "dpr": 1,
-  "meltRatio": 0.13,
+  "meltRatio": 0.161,
   "mobileSwipeProgress": 0.1568,
   "webglRenderer": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)",
   "isSoftwareRenderer": false,
@@ -60,82 +60,82 @@
   },
   "stagePixelStats": {
     "01_frost_gate": {
-      "pngBytes": 1654972,
+      "pngBytes": 1508916,
       "nonBlank": true,
-      "meanR": 44,
-      "meanG": 81.9,
-      "meanB": 85.4,
-      "meanLuma": 74.1,
-      "minLuma": 21.7,
-      "maxLuma": 246.9,
-      "lumaRange": 225.3,
-      "stdDevLuma": 31.15,
-      "colorBuckets": 155
+      "meanR": 121.5,
+      "meanG": 136.8,
+      "meanB": 144.3,
+      "meanLuma": 134.1,
+      "minLuma": 40.7,
+      "maxLuma": 225.9,
+      "lumaRange": 185.3,
+      "stdDevLuma": 24.62,
+      "colorBuckets": 67
     },
     "02_crimson_refraction": {
-      "pngBytes": 1477193,
+      "pngBytes": 1374753,
       "nonBlank": true,
-      "meanR": 80.2,
-      "meanG": 20.8,
-      "meanB": 29.4,
-      "meanLuma": 34.1,
-      "minLuma": 1.1,
-      "maxLuma": 246.9,
-      "lumaRange": 245.9,
-      "stdDevLuma": 34.81,
-      "colorBuckets": 177
+      "meanR": 95.6,
+      "meanG": 35,
+      "meanB": 42.4,
+      "meanLuma": 48.4,
+      "minLuma": 1.5,
+      "maxLuma": 225.1,
+      "lumaRange": 223.6,
+      "stdDevLuma": 54.92,
+      "colorBuckets": 228
     },
     "03_blueprint_burn": {
-      "pngBytes": 2037370,
+      "pngBytes": 2097556,
       "nonBlank": true,
-      "meanR": 39.2,
-      "meanG": 69.9,
-      "meanB": 52.8,
-      "meanLuma": 62.1,
-      "minLuma": 5.7,
-      "maxLuma": 246.9,
-      "lumaRange": 241.2,
-      "stdDevLuma": 43.06,
-      "colorBuckets": 324
+      "meanR": 43.9,
+      "meanG": 77.4,
+      "meanB": 58.9,
+      "meanLuma": 68.9,
+      "minLuma": 5.9,
+      "maxLuma": 233.5,
+      "lumaRange": 227.6,
+      "stdDevLuma": 45.93,
+      "colorBuckets": 364
     },
     "04_portal_breach": {
-      "pngBytes": 1801000,
+      "pngBytes": 526106,
       "nonBlank": true,
-      "meanR": 36.9,
-      "meanG": 94.5,
-      "meanB": 63.9,
-      "meanLuma": 80,
-      "minLuma": 10.5,
-      "maxLuma": 251.8,
-      "lumaRange": 241.3,
-      "stdDevLuma": 63.66,
-      "colorBuckets": 382
+      "meanR": 220.2,
+      "meanG": 223,
+      "meanB": 224,
+      "meanLuma": 222.5,
+      "minLuma": 68.9,
+      "maxLuma": 242.7,
+      "lumaRange": 173.8,
+      "stdDevLuma": 9.42,
+      "colorBuckets": 67
     },
     "05_citadel_world": {
-      "pngBytes": 1732617,
+      "pngBytes": 3467458,
       "nonBlank": true,
-      "meanR": 140.5,
-      "meanG": 182.7,
-      "meanB": 181.3,
-      "meanLuma": 173.6,
-      "minLuma": 25.9,
-      "maxLuma": 254.6,
-      "lumaRange": 228.7,
-      "stdDevLuma": 37.52,
-      "colorBuckets": 339
+      "meanR": 113,
+      "meanG": 146.4,
+      "meanB": 141,
+      "meanLuma": 138.9,
+      "minLuma": 15.6,
+      "maxLuma": 245,
+      "lumaRange": 229.4,
+      "stdDevLuma": 43.33,
+      "colorBuckets": 381
     },
     "06_open_frequency": {
-      "pngBytes": 1590812,
+      "pngBytes": 3330243,
       "nonBlank": true,
-      "meanR": 165.9,
-      "meanG": 180.1,
-      "meanB": 174.4,
-      "meanLuma": 176.6,
-      "minLuma": 18.8,
-      "maxLuma": 240.4,
-      "lumaRange": 221.6,
-      "stdDevLuma": 39.7,
-      "colorBuckets": 285
+      "meanR": 108.3,
+      "meanG": 116.7,
+      "meanB": 93.8,
+      "meanLuma": 113.3,
+      "minLuma": 8.9,
+      "maxLuma": 243.8,
+      "lumaRange": 235,
+      "stdDevLuma": 48.29,
+      "colorBuckets": 324
     }
   },
   "screenshots": [

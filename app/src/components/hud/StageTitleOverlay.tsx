@@ -13,29 +13,41 @@ import { ShimmerButton } from '@/components/ui/shimmer-button';
 import rawProjectsData from '@/data/projects.json';
 import {
   SIGNAL_ZERO_STAGES,
+  type ActiveGatePrompt,
   type ProjectsDataset,
 } from '@/types/signalZero';
 import { cn } from '@/lib/utils';
 
 const projectsData = rawProjectsData as ProjectsDataset;
-
 const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1];
 
 export interface StageTitleOverlayProps {
   stageIndex: number;
-  progress: number;
-  meltRatio: number;
+  activeGatePrompt: ActiveGatePrompt;
+  gate2Charge: number;
+  gate3Charge: number;
   selectedProjectId: string | null;
   spireOpen: boolean;
   onJumpToProgress: (progress: number, instant?: boolean) => void;
+  onGateHold: (active: boolean) => void;
 }
 
+/**
+ * V4 Overlay:
+ * - Bottom-left DOM narrative subtitle box for Stages 1-5 is REMOVED completely
+ *   (narrative headlines live in-world via WebGL WorldNarrativeText).
+ * - Renders only minimal center-bottom hold ring for Gate 2 / Gate 3, plus the
+ *   compact Stage 6 Contact Card.
+ */
 export function StageTitleOverlay({
   stageIndex,
-  meltRatio,
+  activeGatePrompt,
+  gate2Charge,
+  gate3Charge,
   selectedProjectId,
   spireOpen,
   onJumpToProgress,
+  onGateHold,
 }: StageTitleOverlayProps) {
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -56,7 +68,6 @@ export function StageTitleOverlay({
   const isFinalAct = safeIndex === 5;
   const hiddenForModal = selectedProjectId !== null || spireOpen;
   const owner = projectsData.owner;
-  const clampedMelt = Math.min(1, Math.max(0, meltRatio));
 
   const handleCopyEmail = async () => {
     let didCopy = false;
@@ -100,6 +111,19 @@ export function StageTitleOverlay({
     return null;
   }
 
+  const showHoldGate =
+    !isFinalAct && (activeGatePrompt === 'gate2' || activeGatePrompt === 'gate3');
+  const holdCharge = activeGatePrompt === 'gate2' ? gate2Charge : gate3Charge;
+  const holdLabel =
+    activeGatePrompt === 'gate2'
+      ? 'HOLD TO BREAK THE SURFACE'
+      : 'HOLD TO ENTER';
+  const isDarkGate = activeGatePrompt === 'gate2';
+
+  const ringRadius = 18;
+  const ringCirc = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCirc * (1 - Math.min(1, Math.max(0, holdCharge)));
+
   return (
     <AnimatePresence mode="popLayout">
       {isFinalAct ? (
@@ -114,7 +138,6 @@ export function StageTitleOverlay({
           onWheel={(e) => e.stopPropagation()}
           className="pointer-events-auto fluted-console fixed inset-x-3 bottom-3 z-20 max-h-[34dvh] overflow-y-auto overscroll-contain rounded-2xl px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:bottom-24 sm:left-8 sm:max-h-[calc(100dvh-160px)] sm:w-[440px] sm:p-5"
         >
-          {/* Compact header bar */}
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-xs tracking-[0.02em] text-[#10E080]">
               {stage.label}
@@ -125,7 +148,6 @@ export function StageTitleOverlay({
             </span>
           </div>
 
-          {/* Display Title */}
           <div className="mt-1 sm:mt-2">
             <BlurText
               key={stage.id}
@@ -141,12 +163,10 @@ export function StageTitleOverlay({
             />
           </div>
 
-          {/* Grounded bio */}
           <p className="mt-1 sm:mt-2 font-sans text-xs sm:text-sm leading-snug sm:leading-relaxed text-[#DCE8E0]/90">
             {stage.subtitle}
           </p>
 
-          {/* One-click Copy Email with fixed-width Copy/Copied button (zero CLS) */}
           <div className="mt-2 sm:mt-3.5 flex items-center justify-between gap-1.5 sm:gap-2 rounded-xl border border-white/15 bg-black/30 px-2.5 py-1.5 sm:px-3 sm:py-2">
             <a
               href={`mailto:${owner.email}`}
@@ -181,7 +201,6 @@ export function StageTitleOverlay({
             </button>
           </div>
 
-          {/* Social Handles */}
           <div className="mt-2 sm:mt-3 flex items-center gap-1.5 sm:gap-2">
             <a
               href={owner.github}
@@ -214,7 +233,6 @@ export function StageTitleOverlay({
             </a>
           </div>
 
-          {/* Back to top */}
           <div className="mt-2 sm:mt-3.5">
             <ShimmerButton
               type="button"
@@ -231,76 +249,68 @@ export function StageTitleOverlay({
             </ShimmerButton>
           </div>
         </motion.section>
-      ) : (
-        <motion.section
-          key={stage.id}
-          aria-label={stage.title}
-          initial={{ opacity: 0, y: 10, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -8, scale: 0.98 }}
-          transition={{ duration: 0.24, ease: EASE_OUT }}
-          className="pointer-events-none fixed bottom-20 left-4 right-4 z-20 sm:right-auto sm:bottom-24 sm:left-8 sm:max-w-xl"
+      ) : showHoldGate ? (
+        <motion.div
+          key={`gate-hold-${activeGatePrompt}`}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 6 }}
+          transition={{ duration: 0.2, ease: EASE_OUT }}
+          className="pointer-events-auto fixed bottom-8 left-1/2 z-20 -translate-x-1/2"
         >
-          {/* Edge-less atmospheric corner scrim for legibility over bright frost & water */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none fixed bottom-0 left-0 -z-10 h-72 w-full max-w-3xl sm:h-96"
-            style={{
-              background:
-                'radial-gradient(ellipse 75% 75% at 10% 90%, rgba(5, 12, 10, 0.64) 0%, rgba(5, 12, 10, 0.28) 48%, rgba(5, 12, 10, 0) 92%)',
-            }}
-          />
-
-          {/* Frameless mono act label */}
-          <div className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 rounded-full bg-[#10E080] shadow-[0_0_8px_rgba(16,224,128,0.85)]"
-            />
-            <span className="font-mono text-xs tracking-[0.02em] text-[#E6F0EA] signal-sub-shadow">
-              {stage.label}
-            </span>
-          </div>
-
-          {/* Frameless floating display headline */}
-          <div className="mt-1.5">
-            <BlurText
-              key={stage.id}
-              text={stage.title}
-              trigger="load"
-              animateBy="words"
-              animationFrom={{ filter: 'blur(5px)', opacity: 0, y: 8 }}
-              animationTo={[{ filter: 'blur(0px)', opacity: 1, y: 0 }]}
-              easing={EASE_OUT}
-              delay={30}
-              stepDuration={0.22}
-              className="font-display text-3xl sm:text-4xl lg:text-[50px] font-bold text-[#F4F8F5] text-balance signal-text-shadow"
-            />
-          </div>
-
-          {/* Calm Switzer subcopy */}
-          <p className="mt-2 max-w-md font-sans text-sm sm:text-[15px] leading-relaxed text-[#E6F0EA]/92 signal-sub-shadow">
-            {stage.subtitle}
-          </p>
-
-          {/* Act I subtle wipe cue + melt hairline */}
-          {safeIndex === 0 && (
-            <div className="mt-3 flex items-center gap-3">
-              <div className="h-[1.5px] w-24 overflow-hidden rounded-full bg-white/30 shadow-[0_1px_4px_rgba(5,10,8,0.85)]">
-                <div
-                  className="h-full w-full origin-left bg-[#10E080] transition-transform duration-150 ease-[var(--ease-out)]"
-                  style={{
-                    transform: `scaleX(${clampedMelt})`,
-                  }}
+          <button
+            type="button"
+            onPointerDown={() => onGateHold(true)}
+            onPointerUp={() => onGateHold(false)}
+            onPointerLeave={() => onGateHold(false)}
+            onPointerCancel={() => onGateHold(false)}
+            className="group flex flex-col items-center gap-2 focus-visible:outline-none"
+          >
+            <span className="relative flex h-12 w-12 items-center justify-center rounded-full">
+              <svg
+                width="48"
+                height="48"
+                viewBox="0 0 48 48"
+                className="-rotate-90"
+              >
+                <circle
+                  cx="24"
+                  cy="24"
+                  r={ringRadius}
+                  fill="none"
+                  stroke={isDarkGate ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.2)'}
+                  strokeWidth="1.75"
                 />
-              </div>
-              <span className="font-mono text-xs tracking-[0.02em] text-[#E6F0EA] signal-sub-shadow tabular-nums">
-                {stage.cue ?? 'Wipe the glass or scroll'} · {Math.round(clampedMelt * 100)}%
-              </span>
-            </div>
-          )}
-        </motion.section>
-      )}
+                <circle
+                  cx="24"
+                  cy="24"
+                  r={ringRadius}
+                  fill="none"
+                  stroke={isDarkGate ? '#F87171' : '#0F766E'}
+                  strokeWidth="2.25"
+                  strokeDasharray={ringCirc}
+                  strokeDashoffset={ringOffset}
+                  strokeLinecap="round"
+                />
+              </svg>
+              <span
+                className={cn(
+                  'absolute h-2 w-2 rounded-full transition-transform duration-150 group-active:scale-125',
+                  isDarkGate ? 'bg-[#F87171]' : 'bg-[#0F766E]'
+                )}
+              />
+            </span>
+            <span
+              className={cn(
+                'font-mono text-[11px] tracking-[0.14em] whitespace-nowrap',
+                isDarkGate ? 'text-[#F4F1EA] signal-sub-shadow' : 'text-[#0F172A]'
+              )}
+            >
+              {holdLabel}
+            </span>
+          </button>
+        </motion.div>
+      ) : null}
     </AnimatePresence>
   );
 }

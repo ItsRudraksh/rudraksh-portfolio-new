@@ -32,6 +32,7 @@ test-results/
 
 # Local Tooling / Caches
 .impeccable/hook.cache.json
+assets/audio_raw/
 
 # Environment & Secrets
 .env

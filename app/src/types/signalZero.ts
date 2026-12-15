@@ -165,12 +165,19 @@ export interface ScreenAnchorPoint {
   visible: boolean;
 }
 
+export type ActiveGatePrompt = 'gate1' | 'gate2' | 'gate3' | null;
+
 export interface EngineTelemetry {
   progress: number;
   targetProgress: number;
   velocity: number;
   stageIndex: number;
   meltRatio: number;
+  gate1Done: boolean;
+  gate2Charge: number;
+  gate2Broken: boolean;
+  gate3Charge: number;
+  activeGatePrompt: ActiveGatePrompt;
   fps: number;
   dpr: number;
   hoveredProjectId: string | null;
@@ -192,6 +199,10 @@ export interface SignalZeroEngineAPI {
   setSpireOpen: (open: boolean) => void;
   setSkyMode: (mode: SkyMode | null) => void;
   triggerPavilionToy: (projectId: string) => void;
+  panCitadel: (dx: number, dy: number) => void;
+  zoomCitadel: (delta: number) => void;
+  resetCitadelView: () => void;
+  setGateHold: (active: boolean) => void;
   setAudioEnabled: (enabled: boolean) => Promise<boolean>;
   isAudioEnabled: () => boolean;
   getTelemetry: () => EngineTelemetry;

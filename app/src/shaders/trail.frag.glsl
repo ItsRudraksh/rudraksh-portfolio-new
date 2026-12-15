@@ -31,23 +31,16 @@ float noise2(vec2 p) {
 
 void main() {
   float prev = texture2D(tPrev, vUv).r * uDecay;
-
   vec2 p = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
 
-  // Subtle central fracture ring + translucent crystalline aperture revealing monolith silhouette
+  // Subtle central aperture seed (no thick neon-green worm outlines)
   float r = length(p);
-  float angle = atan(p.y, p.x);
-  float crackNoise = noise2(vec2(angle * 4.5, r * 14.0 + uTime * 0.02));
-  float ringDist = abs(r - 0.195 - (crackNoise - 0.5) * 0.018);
-  float seedRing = smoothstep(0.026, 0.0, ringDist) * 0.42;
-  float centerHint = smoothstep(0.175, 0.05, r) * 0.68;
-
-  float baseFloor = max(seedRing, centerHint);
+  float centerHint = smoothstep(0.14, 0.0, r) * 0.18;
   if (uSeed > 0.5) {
-    prev = max(prev, baseFloor);
+    prev = max(prev, centerHint);
   }
 
-  // Continuous capsule stroke between uPrevPointer and uPointer
+  // Smooth capsule brush stroke between uPrevPointer and uPointer
   float brush = 0.0;
   if (uPointerActive > 0.5) {
     vec2 a = vec2((uPrevPointer.x - 0.5) * uAspect, uPrevPointer.y - 0.5);
@@ -58,10 +51,10 @@ void main() {
     float h = clamp(dot(pa, ba) / denom, 0.0, 1.0);
     float dist = length(pa - ba * h);
 
-    float crystalEdge = (noise2(p * 26.0 + uTime * 0.25) - 0.5) * 0.028;
-    brush = smoothstep(uBrushRadius, uBrushRadius * 0.28, dist + crystalEdge);
+    float crystalEdge = (noise2(p * 18.0 + uTime * 0.15) - 0.5) * 0.022;
+    brush = smoothstep(uBrushRadius, uBrushRadius * 0.22, dist + crystalEdge);
   }
 
-  float nextVal = clamp(max(max(prev, baseFloor), brush), 0.0, 1.0);
+  float nextVal = clamp(max(prev, brush), 0.0, 1.0);
   gl_FragColor = vec4(nextVal, nextVal, nextVal, 1.0);
 }
