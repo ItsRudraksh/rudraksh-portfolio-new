@@ -14,6 +14,20 @@ export {
   FoundryHallModal,
   type FoundryHallModalProps,
 } from './FoundryHallModal';
+export {
+  SketchSqlChamber,
+  type SketchSqlChamberProps,
+  parseSqlDdl,
+} from './SketchSqlChamber';
+export { VoxaVoiceBar, type VoxaVoiceBarProps } from './VoxaVoiceBar';
+export {
+  CadenceLiveDeck,
+  type CadenceLiveDeckProps,
+} from './CadenceLiveDeck';
+export {
+  MetaShrineOverlay,
+  type MetaShrineOverlayProps,
+} from './MetaShrineOverlay';
 export { SkyDial, type SkyDialProps } from './SkyDial';
 export { ReticleCursor, type ReticleCursorProps } from './ReticleCursor';
 export { SignalZeroHud, type SignalZeroHudProps } from './SignalZeroHud';

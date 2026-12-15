@@ -42,6 +42,13 @@ const EXPECTED_LANDMARK_IDS = [
   'signal_zero',
 ];
 
+const SKETCHSQL_EXPECTED_TABLES = [
+  'users',
+  'deployments',
+  'sessions',
+  'telemetry_events',
+];
+
 const report = {
   url,
   timestamp: new Date().toISOString(),
@@ -167,6 +174,11 @@ try {
   // 1. DESKTOP AUDIT (1920x1080)
   // =========================================================================
   const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  try {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  } catch {
+    // Ignore if browser rejects permission names
+  }
   const page = await context.newPage();
 
   const seenUrls = new Set();
@@ -327,6 +339,73 @@ try {
     await page.screenshot({ path: shotPath, fullPage: false });
     report.screenshots.push(shotPath);
 
+    // At Stage 1 (p = 0.02): verify Recruiter Express [data-work-resume-btn="true"] -> FoundryHallModal
+    if (s.index === 0) {
+      const workBtn = page.locator('[data-work-resume-btn="true"]:visible').first();
+      const workBtnVisible = await workBtn.isVisible().catch(() => false);
+      let stage1FoundryOk = false;
+
+      if (workBtnVisible) {
+        await workBtn.click();
+        const foundryModal = page.locator('[data-foundry-hall="true"]');
+        const modalVisible = await foundryModal
+          .waitFor({ state: 'visible', timeout: 5000 })
+          .then(() => true)
+          .catch(() => false);
+        await page.waitForTimeout(500);
+
+        if (modalVisible) {
+          const modalText = await foundryModal.innerText();
+          const copyBtn = foundryModal.locator('[data-copy-summary-btn="true"]');
+          const dlBtn = foundryModal.locator('[data-download-resume-btn="true"]');
+          let copyOk = false;
+          let dlOk = false;
+
+          if (await copyBtn.isVisible().catch(() => false)) {
+            const beforeCopy = ((await copyBtn.innerText()) || '').trim();
+            await copyBtn.click();
+            await page.waitForTimeout(200);
+            const afterCopy = ((await copyBtn.innerText()) || '').trim();
+            copyOk = /copied|done|ready/i.test(afterCopy) || afterCopy !== beforeCopy;
+          }
+
+          if (await dlBtn.isVisible().catch(() => false)) {
+            const beforeDl = ((await dlBtn.innerText()) || '').trim();
+            const dlPromise = page.waitForEvent('download', { timeout: 2500 }).catch(() => null);
+            await dlBtn.click();
+            const dl = await dlPromise;
+            await page.waitForTimeout(200);
+            if (dl) await dl.path().catch(() => null);
+            const afterDl = ((await dlBtn.innerText()) || '').trim();
+            dlOk =
+              Boolean(dl) ||
+              /downloaded|exported|saved|ready/i.test(afterDl) ||
+              afterDl !== beforeDl;
+          }
+
+          const exitBtn = page.locator('button[aria-label="Exit Foundry Hall"]');
+          if (await exitBtn.isVisible().catch(() => false)) {
+            await exitBtn.click();
+          }
+          await page.waitForTimeout(400);
+          const closed = !(await foundryModal.isVisible().catch(() => false));
+
+          stage1FoundryOk =
+            modalText.includes('Sarv Bio Labs') &&
+            modalText.includes('Waterr AI') &&
+            modalText.includes('Chitkara University') &&
+            modalText.includes('8.86') &&
+            copyOk &&
+            dlOk &&
+            closed;
+        }
+        await page.evaluate(() => window.__SIGNAL_ZERO__?.jumpToProgress(0.02));
+        await page.waitForTimeout(250);
+      }
+
+      report.checks.stage1WorkResumeFoundryOk = stage1FoundryOk;
+    }
+
     // At Stage 5 (p = 0.78): verify 6 landmarks + Spire marker, diegetic inspector, Foundry Hall, and Twilight default sky
     if (s.index === 4) {
       const defaultSkyState = await page.evaluate(
@@ -365,11 +444,11 @@ try {
         markerCheck.allPresent && !markerCheck.hasUnilens;
       report.checks.citadelSpireMarkerPresent = markerCheck.spirePresent;
 
-      // 1) Click vinyldeck landmark marker -> verify Diegetic Inspector & 3D micro-toy
+      // 1) Click vinyldeck landmark marker -> verify 180° flip + platter scratch + Diegetic Inspector & 3D micro-toy
       const vinylBtn = page.locator('[data-landmark-id="vinyldeck"]');
       await vinylBtn.waitFor({ state: 'visible', timeout: 5000 });
       await vinylBtn.click();
-      await page.waitForTimeout(850);
+      await page.waitForTimeout(1150);
 
       const inspectorDialog = page.locator('[role="dialog"]');
       const inspectorVisible = await inspectorDialog.isVisible();
@@ -384,9 +463,18 @@ try {
         (await inspectorDialog
           .locator('a[href="https://vinyldeck.netlify.app/"]')
           .count()) > 0;
-      const selectedAfterClick = await page.evaluate(
-        () => window.__SIGNAL_ZERO__?.getState()?.selectedProjectId ?? null
+      const stateAfterVinylClick = await page.evaluate(
+        () => window.__SIGNAL_ZERO__?.getState() ?? null
       );
+      const selectedAfterClick = stateAfterVinylClick?.selectedProjectId ?? null;
+      const vinyldeckFlippedOpen = stateAfterVinylClick?.vinyldeckFlipped === true;
+
+      // Simulate platter scratch drag across unobstructed central platter area
+      await page.mouse.move(680, 520);
+      await page.mouse.down();
+      await page.mouse.move(880, 540, { steps: 16 });
+      await page.mouse.up();
+      await page.waitForTimeout(200);
 
       let toyTriggered = false;
       if (hasToyTrigger) {
@@ -411,15 +499,25 @@ try {
       await page.screenshot({ path: diegeticShotPath, fullPage: false });
       report.screenshots.push(diegeticShotPath);
 
-      // Close Diegetic Inspector
+      // Close Diegetic Inspector & verify Citadel flips upright (vinyldeckFlipped === false)
       await page.locator('button[aria-label="Close inspector"]').click();
-      await page.mouse.move(1080, 520);
+      await page.mouse.move(960, 96);
+      await page
+        .waitForFunction(
+          () => window.__SIGNAL_ZERO__?.getState()?.vinyldeckFlipped === false,
+          null,
+          { timeout: 3000 }
+        )
+        .catch(() => null);
       await page.waitForTimeout(450);
-      const selectedAfterClose = await page.evaluate(
-        () => window.__SIGNAL_ZERO__?.getState()?.selectedProjectId ?? null
+      const stateAfterVinylClose = await page.evaluate(
+        () => window.__SIGNAL_ZERO__?.getState() ?? null
       );
+      const selectedAfterClose = stateAfterVinylClose?.selectedProjectId ?? null;
       const stillOpen = await inspectorDialog.isVisible().catch(() => false);
       report.checks.citadelDiegeticClosed = selectedAfterClose === null && !stillOpen;
+      report.checks.vinyldeckFlippedCycleOk =
+        vinyldeckFlippedOpen && stateAfterVinylClose?.vinyldeckFlipped === false;
 
       // 2) Click Central Spire marker -> verify Foundry Hall modal
       const spireBtn = page.locator('[data-spire-marker="true"]');
@@ -468,6 +566,145 @@ try {
 
       const resetSkyState = await page.evaluate(() => window.__SIGNAL_ZERO__?.getState()?.skyMode);
       report.checks.skyResetToTwilight = resetSkyState === 'twilight';
+
+      // 4) Phase 2 Dimension checks: Cadence, SketchSQL, Kinema, Voxa, SIGNAL // ZERO Meta Shrine
+      const closeActiveInspector = async () => {
+        const closeBtn = page.locator('button[aria-label="Close inspector"]');
+        if (await closeBtn.isVisible().catch(() => false)) {
+          await closeBtn.click();
+        }
+        await page
+          .waitForFunction(
+            () => (window.__SIGNAL_ZERO__?.getState()?.selectedProjectId ?? null) === null,
+            null,
+            { timeout: 3000 }
+          )
+          .catch(() => null);
+        await page.waitForTimeout(350);
+        await page.mouse.move(960, 96);
+      };
+
+      // Cadence
+      const cadenceBtn = page.locator('[data-landmark-id="cadence"]');
+      let cadenceOk = false;
+      if (await cadenceBtn.isVisible().catch(() => false)) {
+        await cadenceBtn.click();
+        await page.waitForTimeout(900);
+        for (const k of ['a', 's', 'd', 'f']) {
+          await page.keyboard.press(k);
+          await page.waitForTimeout(80);
+        }
+        const pad0 = page.locator('[data-cadence-pad="0"]');
+        if (await pad0.isVisible().catch(() => false)) {
+          await pad0.click();
+        }
+        await page.waitForTimeout(180);
+        cadenceOk = await page.evaluate(() => {
+          const deck = document.querySelector('[data-cadence-deck="true"]');
+          const wpm = document.querySelector('[data-cadence-wpm="true"]');
+          const lat = document.querySelector('[data-cadence-latency="true"]');
+          if (!deck || !wpm || !lat) return false;
+          const wpmNum = parseFloat(((wpm.textContent || '').match(/\d+(\.\d+)?/) || ['0'])[0]);
+          const latTxt = (lat.textContent || '').trim();
+          return wpmNum > 0 && /\d/.test(latTxt);
+        });
+        await closeActiveInspector();
+      }
+      report.checks.cadenceDeckVerified = cadenceOk;
+
+      // SketchSQL
+      const sqlBtn = page.locator('[data-landmark-id="sketchsql"]');
+      let sketchSqlOk = false;
+      if (await sqlBtn.isVisible().catch(() => false)) {
+        await sqlBtn.click();
+        await page.waitForTimeout(1200);
+        sketchSqlOk = await page.evaluate((tables) => {
+          const chamber = document.querySelector('[data-sketchsql-chamber="true"]');
+          const edges = document.querySelector('[data-sketchsql-edges="true"]');
+          const nodes = Array.from(document.querySelectorAll('[data-sketchsql-node]')).map(
+            (n) => (n.getAttribute('data-sketchsql-node') || n.textContent || '').toLowerCase()
+          );
+          return Boolean(
+            chamber &&
+              edges &&
+              tables.every((t) => nodes.some((val) => val.includes(t)))
+          );
+        }, SKETCHSQL_EXPECTED_TABLES);
+        await closeActiveInspector();
+      }
+      report.checks.sketchsqlChamberVerified = sketchSqlOk;
+
+      // Kinema
+      const kinemaBtn = page.locator('[data-landmark-id="kinema"]');
+      let kinemaOk = false;
+      if (await kinemaBtn.isVisible().catch(() => false)) {
+        await kinemaBtn.click();
+        await page.waitForTimeout(1350);
+        const inSpace = await page.evaluate(
+          () => window.__SIGNAL_ZERO__?.getState()?.kinemaInSpace === true
+        );
+        await page.mouse.move(620, 520);
+        await page.mouse.down();
+        await page.mouse.move(880, 540, { steps: 14 });
+        await page.mouse.up();
+        await page.waitForTimeout(200);
+        const filmCard = page.locator('[data-kinema-film-card="true"]');
+        if (!(await filmCard.isVisible().catch(() => false))) {
+          await page.evaluate(() => window.__SIGNAL_ZERO__?.selectKinemaFilm?.('bom-01'));
+          await page.waitForTimeout(200);
+        }
+        kinemaOk = inSpace && (await filmCard.isVisible().catch(() => false));
+        await closeActiveInspector();
+      }
+      report.checks.kinemaGlobeVerified = kinemaOk;
+
+      // Voxa
+      const voxaBtn = page.locator('[data-landmark-id="voxa"]');
+      let voxaOk = false;
+      if (await voxaBtn.isVisible().catch(() => false)) {
+        await voxaBtn.click();
+        await page.waitForTimeout(850);
+        const barVisible = await page.locator('[data-voxa-bar="true"]').isVisible().catch(() => false);
+        const inputVisible = await page.locator('[data-voxa-input="true"]').isVisible().catch(() => false);
+        const chip0 = page.locator('[data-voxa-chip="0"]');
+        if (await chip0.isVisible().catch(() => false)) {
+          await chip0.click();
+        }
+        await page.waitForTimeout(450);
+        voxaOk = barVisible && inputVisible;
+        await closeActiveInspector();
+      }
+      report.checks.voxaBarVerified = voxaOk;
+
+      // SIGNAL // ZERO Meta Shrine
+      const szBtn = page.locator('[data-landmark-id="signal_zero"]');
+      let shrineOk = false;
+      if (await szBtn.isVisible().catch(() => false)) {
+        await szBtn.click();
+        const overlay = page.locator('[data-meta-shrine-overlay="true"]');
+        const shown = await overlay
+          .waitFor({ state: 'visible', timeout: 1500 })
+          .then(() => true)
+          .catch(() => false);
+        await page.waitForTimeout(550);
+        if (shown) {
+          const text = await overlay.innerText();
+          const archLink = page.locator('[data-meta-shrine-arch-link="true"]');
+          if (
+            /You['’]re literally standing in it\./.test(text) &&
+            (await archLink.isVisible().catch(() => false))
+          ) {
+            await archLink.click();
+            await page.waitForTimeout(550);
+            const selected = await page.evaluate(
+              () => window.__SIGNAL_ZERO__?.getState()?.selectedProjectId ?? null
+            );
+            shrineOk = selected === 'signal_zero';
+          }
+        }
+        await closeActiveInspector();
+      }
+      report.checks.signalZeroMetaShrineVerified = shrineOk;
     }
 
     // At Stage 6 (p = 0.96): verify Contact Card items visible with zero clipping

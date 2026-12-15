@@ -20,6 +20,14 @@ const INITIAL_TELEMETRY: EngineTelemetry = {
   spireOpen: false,
   skyMode: 'twilight',
   cursorMode: 'wipe_frost',
+  audioEnabled: false,
+  metaShrineActive: false,
+  vinyldeckFlipped: false,
+  vinyldeckRpm: 33.33,
+  vinyldeckScratching: false,
+  cadenceDemoActive: false,
+  kinemaSelectedFilm: null,
+  voxaSpeaking: false,
   assetsReady: false,
   loadProgress: 0,
   landmarkMarkers: [],
@@ -40,6 +48,7 @@ export default function App() {
 
     const engine = createSignalZeroEngine(host, (nextTelemetry) => {
       setTelemetry(nextTelemetry);
+      setAudioEnabled(nextTelemetry.audioEnabled);
     });
     engineRef.current = engine;
 
@@ -74,12 +83,40 @@ export default function App() {
     engineRef.current?.setSpireOpen?.(open);
   }, []);
 
+  const handleOpenWorkAndResume = useCallback(() => {
+    engineRef.current?.openWorkAndResume?.();
+  }, []);
+
   const handleSetSkyMode = useCallback((mode: SkyMode | null) => {
     engineRef.current?.setSkyMode?.(mode);
   }, []);
 
   const handleTriggerToy = useCallback((projectId: string) => {
     engineRef.current?.triggerPavilionToy?.(projectId);
+  }, []);
+
+  const handleTriggerCadenceKey = useCallback((keyIndex?: number) => {
+    engineRef.current?.triggerCadenceKey?.(keyIndex);
+  }, []);
+
+  const handleTriggerVoxaSpeak = useCallback((text: string) => {
+    engineRef.current?.triggerVoxaSpeak?.(text);
+  }, []);
+
+  const handleStopVoxaSpeak = useCallback(() => {
+    engineRef.current?.stopVoxaSpeak?.();
+  }, []);
+
+  const handleSetVoxaPulse = useCallback((amplitude: number, active: boolean) => {
+    engineRef.current?.setVoxaPulse?.(amplitude, active);
+  }, []);
+
+  const handleSelectKinemaFilm = useCallback((filmId: string | null) => {
+    engineRef.current?.selectKinemaFilm?.(filmId);
+  }, []);
+
+  const handleDismissMetaShrine = useCallback((openArchitectureInspector = false) => {
+    engineRef.current?.dismissMetaShrine?.(openArchitectureInspector);
   }, []);
 
   return (
@@ -97,8 +134,15 @@ export default function App() {
         onJumpToProgress={handleJumpToProgress}
         onSelectProject={handleSelectProject}
         onOpenSpire={handleOpenSpire}
+        onOpenWorkAndResume={handleOpenWorkAndResume}
         onSetSkyMode={handleSetSkyMode}
         onTriggerToy={handleTriggerToy}
+        onTriggerCadenceKey={handleTriggerCadenceKey}
+        onTriggerVoxaSpeak={handleTriggerVoxaSpeak}
+        onStopVoxaSpeak={handleStopVoxaSpeak}
+        onSetVoxaPulse={handleSetVoxaPulse}
+        onSelectKinemaFilm={handleSelectKinemaFilm}
+        onDismissMetaShrine={handleDismissMetaShrine}
       />
     </main>
   );

@@ -35,6 +35,35 @@ interface RenderSchedule {
 const TRANSITION_HALF = 0.018;
 const CITADEL_START = STAGE_BOUNDARIES[3]; // 0.68
 
+const PLAYABLE_AUDIO_SHRINES = new Set([
+  'vinyldeck',
+  'cadence',
+  'voxa',
+  'sketchsql',
+  'kinema',
+  'signal_zero',
+]);
+
+const CADENCE_KEYBOARD_MAP: Record<string, number> = {
+  '1': 0, q: 0, a: 0, z: 0,
+  '2': 1, w: 1, s: 1, x: 1,
+  '3': 2, e: 2, d: 2, c: 2,
+  '4': 3, r: 3, f: 3, v: 3, t: 3, g: 3, b: 3,
+  '5': 4, y: 4, h: 4, n: 4, u: 4, j: 4, m: 4, i: 4, k: 4, o: 4, l: 4, p: 4,
+  '6': 5, ' ': 5, enter: 5,
+};
+
+function mapPhysicalKeyToCadenceIndex(key: string): number | null {
+  const lower = key.toLowerCase();
+  if (lower in CADENCE_KEYBOARD_MAP) {
+    return CADENCE_KEYBOARD_MAP[lower];
+  }
+  if (lower.length === 1 && /^[a-z0-9,.;:'"\-=\[\]\\/`]$/.test(lower)) {
+    return lower.charCodeAt(0) % 6;
+  }
+  return null;
+}
+
 function computeStageIndex(progress: number): number {
   for (let i = 0; i < SIGNAL_ZERO_STAGES.length; i++) {
     const [min, max] = SIGNAL_ZERO_STAGES[i].range;
@@ -123,7 +152,7 @@ export function createSignalZeroEngine(
   const stage2 = new Stage2CrimsonGlass(rtType, fboW, fboH, xrayUniforms);
   const stage3 = new Stage3BlueprintBurn(renderer, adaptiveQuality.tier, xrayUniforms);
   const stage4 = new Stage4PortalBreach(xrayUniforms);
-  const stage5 = new Stage5CitadelWorld(adaptiveQuality.tier, xrayUniforms);
+  const stage5 = new Stage5CitadelWorld(adaptiveQuality.tier, xrayUniforms, audio);
   const compositePass = new PostCompositePass(renderer, width, height, initialDpr, rtType);
 
   // Tier 1 non-Euclidean stencil portal composite pass (samples stageFboB inside stencil == 1)
@@ -162,6 +191,7 @@ export function createSignalZeroEngine(
   let disposed = false;
   let rafId = 0;
   let lastTimeMs = performance.now();
+  let lastFrameDt = 0.016;
   let elapsed = 0;
 
   let currWidth = width;
@@ -179,6 +209,10 @@ export function createSignalZeroEngine(
   let pointerSpeed = 0;
   let pointerDownClientX = 0;
   let pointerDownClientY = 0;
+  let prevDragClientX = 0;
+  let prevDragClientY = 0;
+  let vinylDragActive = false;
+  let kinemaDragActive = false;
   let lastPointerEventMs = 0;
   let hasSeenPointer = false;
   let lastDragRippleMs = 0;
@@ -209,6 +243,14 @@ export function createSignalZeroEngine(
     skyMode: 'twilight',
     cursorMode: 'wipe_frost',
     xrayActive: false,
+    audioEnabled: false,
+    metaShrineActive: false,
+    vinyldeckFlipped: false,
+    vinyldeckRpm: 33.33,
+    vinyldeckScratching: false,
+    cadenceDemoActive: false,
+    kinemaSelectedFilm: null,
+    voxaSpeaking: false,
     assetsReady: false,
     loadProgress: 0,
     landmarkMarkers: stage5.screenMarkers,
@@ -224,6 +266,13 @@ export function createSignalZeroEngine(
   let lastEmittedSky: SkyMode = 'twilight';
   let lastEmittedCursor: CursorMode | null = null;
   let lastEmittedXray = false;
+  let lastEmittedAudio = false;
+  let lastEmittedMetaShrine = false;
+  let lastEmittedVinylFlipped = false;
+  let lastEmittedVinylScratch = false;
+  let lastEmittedCadenceDemo = false;
+  let lastEmittedKinemaFilmId: string | null = null;
+  let lastEmittedVoxaSpeaking = false;
   let lastEmittedReady = false;
   let lastEmittedLoad = -1;
 
@@ -236,6 +285,7 @@ export function createSignalZeroEngine(
 
   const emitTelemetry = (force = false) => {
     const now = performance.now();
+    const kinemaFilmId = telemetry.kinemaSelectedFilm?.id ?? null;
     const discreteChanged =
       telemetry.stageIndex !== lastEmittedStage ||
       telemetry.hoveredProjectId !== lastEmittedHover ||
@@ -244,6 +294,13 @@ export function createSignalZeroEngine(
       telemetry.skyMode !== lastEmittedSky ||
       telemetry.cursorMode !== lastEmittedCursor ||
       Boolean(telemetry.xrayActive) !== lastEmittedXray ||
+      telemetry.audioEnabled !== lastEmittedAudio ||
+      telemetry.metaShrineActive !== lastEmittedMetaShrine ||
+      telemetry.vinyldeckFlipped !== lastEmittedVinylFlipped ||
+      telemetry.vinyldeckScratching !== lastEmittedVinylScratch ||
+      telemetry.cadenceDemoActive !== lastEmittedCadenceDemo ||
+      kinemaFilmId !== lastEmittedKinemaFilmId ||
+      telemetry.voxaSpeaking !== lastEmittedVoxaSpeaking ||
       telemetry.assetsReady !== lastEmittedReady ||
       telemetry.loadProgress !== lastEmittedLoad;
 
@@ -258,10 +315,31 @@ export function createSignalZeroEngine(
     lastEmittedSky = telemetry.skyMode;
     lastEmittedCursor = telemetry.cursorMode;
     lastEmittedXray = Boolean(telemetry.xrayActive);
+    lastEmittedAudio = telemetry.audioEnabled;
+    lastEmittedMetaShrine = telemetry.metaShrineActive;
+    lastEmittedVinylFlipped = telemetry.vinyldeckFlipped;
+    lastEmittedVinylScratch = telemetry.vinyldeckScratching;
+    lastEmittedCadenceDemo = telemetry.cadenceDemoActive;
+    lastEmittedKinemaFilmId = kinemaFilmId;
+    lastEmittedVoxaSpeaking = telemetry.voxaSpeaking;
     lastEmittedReady = telemetry.assetsReady;
     lastEmittedLoad = telemetry.loadProgress;
 
     onTelemetry(buildSnapshot());
+  };
+
+  const syncStage5TelemetryFlags = () => {
+    telemetry.selectedProjectId = stage5.selectedProjectId;
+    telemetry.spireOpen = stage5.spireOpen;
+    telemetry.skyMode = stage5.currentSkyMode;
+    telemetry.audioEnabled = audio.isAudioEnabled();
+    telemetry.metaShrineActive = stage5.metaShrineActive;
+    telemetry.vinyldeckFlipped = stage5.vinyldeckFlipped;
+    telemetry.vinyldeckRpm = stage5.vinyldeckRpm;
+    telemetry.vinyldeckScratching = stage5.vinyldeckScratching;
+    telemetry.cadenceDemoActive = stage5.cadenceDemoActive;
+    telemetry.kinemaSelectedFilm = stage5.kinemaSelectedFilm;
+    telemetry.voxaSpeaking = stage5.voxaSpeaking;
   };
 
   const applyResize = (nextW: number, nextH: number, nextDpr: number) => {
@@ -345,8 +423,33 @@ export function createSignalZeroEngine(
     lastPointerEventMs = performance.now();
   };
 
+  const unlockAudioFromShrineIfAllowed = (projectId: string | null) => {
+    if (projectId && PLAYABLE_AUDIO_SHRINES.has(projectId)) {
+      void audio.unlockFromGestureIfNotMuted().then((enabled) => {
+        if (!disposed) {
+          telemetry.audioEnabled = enabled;
+          emitTelemetry(true);
+        }
+      });
+    }
+  };
+
   const onPointerMove = (e: PointerEvent) => {
     updatePointerFromEvent(e);
+
+    if (vinylDragActive) {
+      stage5.handleVinylPointerMove(pointerNdcX, pointerNdcY, lastFrameDt);
+      return;
+    }
+
+    if (kinemaDragActive) {
+      const dx = e.clientX - prevDragClientX;
+      const dy = e.clientY - prevDragClientY;
+      prevDragClientX = e.clientX;
+      prevDragClientY = e.clientY;
+      stage5.applyKinemaSpinDelta(dx, dy);
+      return;
+    }
 
     const onCanvas = e.target === canvas || e.target === container;
     const isCitadel = virtualScroll.current >= CITADEL_START && onCanvas;
@@ -362,6 +465,9 @@ export function createSignalZeroEngine(
       pointerDown &&
       !rightMouseHeld &&
       !stage5.spireOpen &&
+      !stage5.vinyldeckFlipped &&
+      !stage5.isKinemaInSpace() &&
+      !stage5.metaShrineActive &&
       !nextHover &&
       !stage5.hoveredSpire &&
       e.target === canvas
@@ -386,6 +492,22 @@ export function createSignalZeroEngine(
       pointerDown = true;
       pointerDownClientX = e.clientX;
       pointerDownClientY = e.clientY;
+      prevDragClientX = e.clientX;
+      prevDragClientY = e.clientY;
+
+      if (virtualScroll.current >= CITADEL_START) {
+        if (stage5.selectedProjectId === 'vinyldeck' && stage5.vinyldeckFlipped) {
+          if (stage5.handleVinylPointerDown(pointerNdcX, pointerNdcY)) {
+            vinylDragActive = true;
+            unlockAudioFromShrineIfAllowed('vinyldeck');
+            return;
+          }
+        }
+        if (stage5.isKinemaInSpace()) {
+          kinemaDragActive = true;
+          return;
+        }
+      }
     }
   };
 
@@ -395,7 +517,18 @@ export function createSignalZeroEngine(
       return;
     }
     const wasDownOnCanvas = pointerDown;
+    const wasVinylDrag = vinylDragActive;
+    const wasKinemaDrag = kinemaDragActive;
     pointerDown = false;
+    vinylDragActive = false;
+    kinemaDragActive = false;
+    if (wasVinylDrag) {
+      stage5.handleVinylPointerUp();
+    }
+    if (wasKinemaDrag) {
+      stage5.endKinemaDrag();
+    }
+
     updatePointerFromEvent(e);
 
     if (e.button !== 0 || !wasDownOnCanvas || e.target !== canvas) return;
@@ -403,18 +536,44 @@ export function createSignalZeroEngine(
     if (dragDist >= 7) return;
 
     if (virtualScroll.current >= CITADEL_START) {
+      if (stage5.metaShrineActive) {
+        api.dismissMetaShrine(false);
+        return;
+      }
+
+      if (stage5.isKinemaInSpace()) {
+        const hitFilm = stage5.pickKinemaFilmAt(pointerNdcX, pointerNdcY);
+        if (hitFilm) {
+          api.selectKinemaFilm(hitFilm.id);
+          audio.playClickChime();
+          return;
+        }
+      }
+
+      if (stage5.selectedProjectId === 'cadence') {
+        const keyHit = stage5.pickCadenceKeyAt(pointerNdcX, pointerNdcY);
+        if (keyHit !== null) {
+          api.triggerCadenceKey(keyHit);
+          return;
+        }
+      }
+
       const picked = stage5.pickTargetAt(pointerNdcX, pointerNdcY);
       if (picked?.type === 'spire') {
         api.setSpireOpen(!stage5.spireOpen);
         audio.playClickChime();
       } else if (picked?.type === 'project') {
         if (stage5.selectedProjectId === picked.id) {
-          api.triggerPavilionToy(picked.id);
+          if (picked.id === 'cadence') {
+            api.triggerCadenceKey();
+          } else {
+            api.triggerPavilionToy(picked.id);
+          }
         } else {
           api.selectProject(picked.id);
           audio.playClickChime();
         }
-      } else if (stage5.selectedProjectId !== null) {
+      } else if (stage5.selectedProjectId !== null && !wasVinylDrag && !wasKinemaDrag) {
         api.selectProject(null);
       } else if (stage5.spireOpen) {
         api.setSpireOpen(false);
@@ -428,8 +587,36 @@ export function createSignalZeroEngine(
     e.preventDefault();
   };
 
+  const isEditableElement = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Shift') shiftHeld = true;
+
+    if (e.repeat || isEditableElement(e.target)) return;
+
+    if (e.key === 'Escape' && stage5.metaShrineActive) {
+      api.dismissMetaShrine(false);
+      return;
+    }
+
+    if (virtualScroll.current >= CITADEL_START && stage5.selectedProjectId === 'cadence' && !stage5.spireOpen) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const isButtonActivation =
+        e.target instanceof HTMLElement &&
+        e.target.closest('button, a, [role="button"]') !== null &&
+        (e.key === ' ' || e.key === 'Enter');
+      if (isButtonActivation) return;
+
+      const mappedIdx = mapPhysicalKeyToCadenceIndex(e.key);
+      if (mappedIdx !== null) {
+        if (e.key === ' ') e.preventDefault();
+        api.triggerCadenceKey(mappedIdx);
+      }
+    }
   };
 
   const onKeyUp = (e: KeyboardEvent) => {
@@ -440,6 +627,14 @@ export function createSignalZeroEngine(
     shiftHeld = false;
     rightMouseHeld = false;
     pointerDown = false;
+    if (vinylDragActive) {
+      vinylDragActive = false;
+      stage5.handleVinylPointerUp();
+    }
+    if (kinemaDragActive) {
+      kinemaDragActive = false;
+      stage5.endKinemaDrag();
+    }
   };
 
   const onWindowResize = () => {
@@ -569,6 +764,7 @@ export function createSignalZeroEngine(
     const rawDt = (nowMs - lastTimeMs) / 1000;
     lastTimeMs = nowMs;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+    lastFrameDt = dt;
     elapsed += dt;
 
     if (adaptiveQuality.sample(dt, renderer)) {
@@ -621,13 +817,9 @@ export function createSignalZeroEngine(
     // Tier 1 non-Euclidean Stencil Portal in Stage 4 -> Stage 5
     const stencilPortalActive = isTier1 && schedule.stageA === 3;
     if (stencilPortalActive) {
-      // 1. Render live Stage 5 Citadel cleanly into stageFboB
       renderStage(4, stageFboB, t, vel, dt, pointerActive);
-      // 2. Render Stage 4 tunnel + hand into stageFboA (color + depth + stencil cleared)
       renderStage(3, stageFboA, t, vel, dt, pointerActive);
-      // 3. Stamp octagonal apertureMaskMesh into stageFboA stencil buffer (stencilRef = 1)
       stage4.stampApertureStencil(renderer, stageFboA);
-      // 4. Composite stageFboB inside the octagonal portal (stencilFunc === EqualStencilFunc)
       const prevAutoClear = renderer.autoClear;
       renderer.autoClear = false;
       try {
@@ -652,16 +844,20 @@ export function createSignalZeroEngine(
       }
     }
 
-    // Smooth bounded exposure (zero blinding whiteout flash) + optical boundary lift
+    // Meta Shrine 180ms Chromatic Glitch-Freeze Spike
+    const glitchNorm = stage5.glitchTimer > 0 ? Math.min(1, stage5.glitchTimer / 0.18) : 0;
+
+    // Smooth bounded exposure + optical boundary lift
     const baseExposure = t >= 0.54 && t <= 0.74 ? stage4.getExposure(t) : t > 0.74 ? 1.1 : 1.08;
-    const exposure = baseExposure + opticalPulse * 0.1;
+    const exposure = baseExposure + opticalPulse * 0.1 + glitchNorm * 0.16;
 
     const vignette = THREE.MathUtils.lerp(0.36, 0.16, smoothstep(0.64, 0.74, t));
     const warpCa =
       (t >= 0.54 && t <= 0.7
         ? Math.sin(((t - 0.54) / 0.16) * Math.PI) * (0.012 + Math.abs(vel) * 0.025)
         : Math.abs(vel) * 0.008) +
-      opticalPulse * 0.03;
+      opticalPulse * 0.03 +
+      glitchNorm * 0.075;
 
     compositePass.render(
       renderer,
@@ -672,7 +868,7 @@ export function createSignalZeroEngine(
       vignette,
       warpCa,
       exposure,
-      opticalPulse
+      Math.min(1, opticalPulse + glitchNorm * 0.85)
     );
 
     const stageIdx = computeStageIndex(t);
@@ -691,11 +887,9 @@ export function createSignalZeroEngine(
     telemetry.fps = adaptiveQuality.getFps();
     telemetry.dpr = adaptiveQuality.getDpr();
     telemetry.hoveredProjectId = hoveredId;
-    telemetry.selectedProjectId = stage5.selectedProjectId;
-    telemetry.spireOpen = stage5.spireOpen;
-    telemetry.skyMode = stage5.currentSkyMode;
     telemetry.cursorMode = cursorMode;
     telemetry.xrayActive = xrayLensRadius > 0.015;
+    syncStage5TelemetryFlags();
 
     audio.update(t, vel, pointerSpeed, stage3.currentBurnProgress);
     emitTelemetry();
@@ -723,15 +917,23 @@ export function createSignalZeroEngine(
       api.jumpToProgress(targetProgress, instant);
     },
     selectProject: (projectId: string | null) => {
+      unlockAudioFromShrineIfAllowed(projectId);
       stage5.selectProject(projectId);
-      telemetry.selectedProjectId = stage5.selectedProjectId;
-      telemetry.spireOpen = stage5.spireOpen;
+      syncStage5TelemetryFlags();
       emitTelemetry(true);
     },
     setSpireOpen: (open: boolean) => {
       stage5.setSpireOpen(open);
-      telemetry.spireOpen = stage5.spireOpen;
-      telemetry.selectedProjectId = stage5.selectedProjectId;
+      syncStage5TelemetryFlags();
+      emitTelemetry(true);
+    },
+    openWorkAndResume: () => {
+      if (virtualScroll.current < CITADEL_START) {
+        virtualScroll.jumpTo(0.78, false);
+        stage5.prepareSpireDescent();
+      }
+      stage5.setSpireOpen(true);
+      syncStage5TelemetryFlags();
       emitTelemetry(true);
     },
     setSkyMode: (mode: SkyMode | null) => {
@@ -742,10 +944,51 @@ export function createSignalZeroEngine(
       emitTelemetry(true);
     },
     triggerPavilionToy: (projectId: string) => {
+      unlockAudioFromShrineIfAllowed(projectId);
       stage5.triggerPavilionToy(projectId);
       audio.playToyFeedback(projectId);
     },
-    setAudioEnabled: (enabled: boolean) => audio.setAudioEnabled(enabled),
+    triggerCadenceKey: (keyIndex?: number) => {
+      unlockAudioFromShrineIfAllowed('cadence');
+      stage5.triggerCadenceKey(keyIndex, false);
+    },
+    triggerVoxaSpeak: (text: string) => {
+      unlockAudioFromShrineIfAllowed('voxa');
+      audio.speakVoxa(text, (amp, speaking) => {
+        stage5.setVoxaPulse(amp, speaking);
+      });
+      stage5.setVoxaPulse(0.6, true);
+      syncStage5TelemetryFlags();
+      emitTelemetry(true);
+    },
+    stopVoxaSpeak: () => {
+      audio.stopVoxa();
+      stage5.setVoxaPulse(0, false);
+      syncStage5TelemetryFlags();
+      emitTelemetry(true);
+    },
+    setVoxaPulse: (amplitude: number, active: boolean) => {
+      stage5.setVoxaPulse(amplitude, active);
+      syncStage5TelemetryFlags();
+      emitTelemetry(true);
+    },
+    selectKinemaFilm: (filmId: string | null) => {
+      unlockAudioFromShrineIfAllowed('kinema');
+      stage5.selectKinemaFilm(filmId);
+      syncStage5TelemetryFlags();
+      emitTelemetry(true);
+    },
+    dismissMetaShrine: (openArchitectureInspector = false) => {
+      stage5.dismissMetaShrine(openArchitectureInspector);
+      syncStage5TelemetryFlags();
+      emitTelemetry(true);
+    },
+    setAudioEnabled: async (enabled: boolean) => {
+      const next = await audio.setAudioEnabled(enabled);
+      telemetry.audioEnabled = next;
+      emitTelemetry(true);
+      return next;
+    },
     isAudioEnabled: () => audio.isAudioEnabled(),
     getTelemetry: () => buildSnapshot(),
     dispose: () => {
@@ -794,8 +1037,14 @@ export function createSignalZeroEngine(
     jumpToStage: (stageIndex: number) => api.jumpToStage(stageIndex, true),
     inspectProject: (projectId: string | null) => api.selectProject(projectId),
     setSpireOpen: (open: boolean) => api.setSpireOpen(open),
+    openWorkAndResume: () => api.openWorkAndResume(),
     setSkyMode: (mode: SkyMode | null) => api.setSkyMode(mode),
     triggerPavilionToy: (projectId: string) => api.triggerPavilionToy(projectId),
+    triggerCadenceKey: (keyIndex?: number) => api.triggerCadenceKey(keyIndex),
+    triggerVoxaSpeak: (text: string) => api.triggerVoxaSpeak(text),
+    selectKinemaFilm: (filmId: string | null) => api.selectKinemaFilm(filmId),
+    dismissMetaShrine: (openArchitectureInspector?: boolean) =>
+      api.dismissMetaShrine(openArchitectureInspector),
     getState: () => ({
       progress: telemetry.progress,
       targetProgress: telemetry.targetProgress,
@@ -805,6 +1054,14 @@ export function createSignalZeroEngine(
       selectedProjectId: telemetry.selectedProjectId,
       spireOpen: telemetry.spireOpen,
       skyMode: telemetry.skyMode,
+      audioEnabled: telemetry.audioEnabled,
+      metaShrineActive: telemetry.metaShrineActive,
+      vinyldeckFlipped: telemetry.vinyldeckFlipped,
+      vinyldeckRpm: telemetry.vinyldeckRpm,
+      cadenceDemoActive: telemetry.cadenceDemoActive,
+      kinemaInSpace: stage5.isKinemaInSpace(),
+      kinemaSelectedFilmId: telemetry.kinemaSelectedFilm?.id ?? null,
+      voxaSpeaking: telemetry.voxaSpeaking,
       fps: telemetry.fps,
       dpr: telemetry.dpr,
       assetsReady: telemetry.assetsReady,

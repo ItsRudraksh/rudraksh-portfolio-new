@@ -5,7 +5,12 @@ export type HandPoseId =
   | 'WEIGHTLESS_FALL'
   | 'OPEN_PALM_UP'
   | 'TUNNEL_REACH'
-  | 'PART_AND_RELEASE';
+  | 'PART_AND_RELEASE'
+  | 'GRIP_RIM'
+  | 'TYPING_PRESS'
+  | 'HAND_SLAM'
+  | 'SCOOP_LAUNCH'
+  | 'MIDDLE_FINGER';
 
 export type CopyAnchorZone =
   | 'top-left'

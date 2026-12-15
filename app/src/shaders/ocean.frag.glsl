@@ -9,6 +9,9 @@ uniform vec4 uRipples[8];
 uniform int uMaxRipples;
 uniform int uHasActiveRipples;
 uniform sampler2D tNoiseLut;
+uniform vec2 uAcousticOrigin;
+uniform float uAcousticEnergy;
+uniform float uUnderworldGlow;
 
 varying vec3 vWorldPos;
 varying vec2 vUv;
@@ -51,6 +54,11 @@ void main() {
   float lagoonMask = 1.0 - smoothstep(5.4, 15.5, dist);
   vec3 shallowCol = mix(uShallowColor, vec3(0.42, 0.50, 0.38), uGoldenHour * 0.68);
   vec3 deepCol = mix(uDeepColor, vec3(0.20, 0.22, 0.24), uGoldenHour * 0.72);
+  if (uUnderworldGlow > 0.01) {
+    float uw = clamp(uUnderworldGlow, 0.0, 1.0);
+    deepCol = mix(deepCol, vec3(0.024, 0.014, 0.048), uw * 0.78);
+    shallowCol = mix(shallowCol, vec3(0.12, 0.04, 0.14), uw * 0.52);
+  }
   vec3 waterBase = mix(deepCol, shallowCol, lagoonMask);
 
   // Distance-attenuated multi-directional wave normals to eliminate far-horizon striping
@@ -113,8 +121,29 @@ void main() {
   }
 
   vec3 causticTint = mix(vec3(0.12, 0.68, 0.56), vec3(0.45, 0.32, 0.14), uGoldenHour);
+  if (uUnderworldGlow > 0.01) {
+    float uw = clamp(uUnderworldGlow, 0.0, 1.0);
+    float rimGlow = (1.0 - smoothstep(4.2, 11.5, dist));
+    vec3 uwCaustic = mix(vec3(0.14, 0.82, 0.58), vec3(0.86, 0.18, 0.42), 0.35 + 0.35 * sin(dist * 0.9 - uTime * 1.8));
+    causticTint = mix(causticTint, uwCaustic * 1.35, uw);
+    waterBase += uwCaustic * rimGlow * uw * 0.26;
+  }
   waterBase += causticTint * caustic * 0.48;
-  waterBase += vec3(0.16, 0.72, 0.56) * rippleCrest * 0.72;
+
+  vec3 rippleTint = vec3(0.16, 0.72, 0.56);
+  float acousticBlend = 0.0;
+  if (uAcousticEnergy > 0.01) {
+    float aEnergy = clamp(uAcousticEnergy, 0.0, 1.5);
+    float aDist = length(p - uAcousticOrigin);
+    float aBand = 0.5 + 0.5 * sin(aDist * 3.4 - uTime * 7.5);
+    vec3 pinkBio = vec3(0.925, 0.282, 0.600);
+    vec3 emeraldBio = vec3(0.122, 0.722, 0.522);
+    vec3 bioHarmonic = mix(emeraldBio, pinkBio, aBand) * (1.15 + 0.55 * aEnergy);
+    acousticBlend = clamp(aEnergy * exp(-aDist * 0.045), 0.0, 1.0);
+    rippleTint = mix(rippleTint, bioHarmonic, clamp(aEnergy * 0.85, 0.0, 1.0));
+    waterBase += bioHarmonic * rippleCrest * acousticBlend * 0.55;
+  }
+  waterBase += rippleTint * rippleCrest * 0.72;
 
   // Soft shoreline foam halo around island edge
   float shoreWave = sin(dist * 7.5 - uTime * 2.2) * 0.5 + 0.5;
@@ -125,6 +154,10 @@ void main() {
   vec3 sunTint = mix(vec3(0.85, 0.96, 0.95), vec3(1.15, 0.62, 0.24) * 1.45, uGoldenHour);
   col += sunTint * sunSpec * mix(0.75, 1.15, uGoldenHour);
   vec3 foamTint = mix(vec3(0.68, 0.92, 0.88), vec3(0.98, 0.86, 0.70), uGoldenHour);
+  if (uAcousticEnergy > 0.01) {
+    vec3 pinkFoam = mix(vec3(0.122, 0.722, 0.522), vec3(0.925, 0.282, 0.600), 0.65);
+    foamTint = mix(foamTint, pinkFoam * 1.35, clamp(uAcousticEnergy * (0.35 + rippleCrest * 0.65), 0.0, 0.92));
+  }
   col = mix(col, foamTint, clamp(foam * 0.46, 0.0, 0.85));
 
   // Seamless atmospheric horizon fade

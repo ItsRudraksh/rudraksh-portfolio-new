@@ -165,6 +165,17 @@ export interface ScreenAnchorPoint {
   visible: boolean;
 }
 
+export interface KinemaFilmItem {
+  id: string;
+  title: string;
+  director: string;
+  year: number;
+  cityCode: 'BOM' | 'TYO' | 'PAR' | 'NYC' | 'SEL' | 'LDN' | 'ROM' | 'BER';
+  cityName: string;
+  palette: [string, string, string];
+  note: string;
+}
+
 export interface EngineTelemetry {
   progress: number;
   targetProgress: number;
@@ -179,6 +190,14 @@ export interface EngineTelemetry {
   skyMode: SkyMode;
   cursorMode: CursorMode;
   xrayActive?: boolean;
+  audioEnabled: boolean;
+  metaShrineActive: boolean;
+  vinyldeckFlipped: boolean;
+  vinyldeckRpm: number;
+  vinyldeckScratching: boolean;
+  cadenceDemoActive: boolean;
+  kinemaSelectedFilm: KinemaFilmItem | null;
+  voxaSpeaking: boolean;
   assetsReady: boolean;
   loadProgress: number;
   landmarkMarkers: LandmarkScreenMarker[];
@@ -191,8 +210,15 @@ export interface SignalZeroEngineAPI {
   jumpToStage: (stageIndex: number, instant?: boolean) => void;
   selectProject: (projectId: string | null) => void;
   setSpireOpen: (open: boolean) => void;
+  openWorkAndResume: () => void;
   setSkyMode: (mode: SkyMode | null) => void;
   triggerPavilionToy: (projectId: string) => void;
+  triggerCadenceKey: (keyIndex?: number) => void;
+  triggerVoxaSpeak: (text: string) => void;
+  stopVoxaSpeak: () => void;
+  setVoxaPulse: (amplitude: number, active: boolean) => void;
+  selectKinemaFilm: (filmId: string | null) => void;
+  dismissMetaShrine: (openArchitectureInspector?: boolean) => void;
   setAudioEnabled: (enabled: boolean) => Promise<boolean>;
   isAudioEnabled: () => boolean;
   getTelemetry: () => EngineTelemetry;

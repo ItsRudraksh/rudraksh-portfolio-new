@@ -28,6 +28,7 @@ export interface VaultModels {
   citadelIsland: THREE.Group | null;
   citadelLivingProps: THREE.Group | null;
   citadelSubmergedHand: THREE.Group | null;
+  citadelVinylUnderworld: THREE.Group | null;
 }
 
 function disposeObjectSubtree(root: THREE.Object3D): void {
@@ -79,6 +80,7 @@ export class AssetVault {
     citadelIsland: null,
     citadelLivingProps: null,
     citadelSubmergedHand: null,
+    citadelVinylUnderworld: null,
   };
 
   public loadProgress = 0;
@@ -109,7 +111,7 @@ export class AssetVault {
     renderer: THREE.WebGLRenderer,
     onProgress?: (progress: number) => void
   ): Promise<void> {
-    const totalItems = 17;
+    const totalItems = 18;
     let completed = 0;
 
     const bumpProgress = () => {
@@ -211,6 +213,7 @@ export class AssetVault {
     let citadelIsland: THREE.Group | null = null;
     let citadelLivingProps: THREE.Group | null = null;
     let citadelSubmergedHand: THREE.Group | null = null;
+    let citadelVinylUnderworld: THREE.Group | null = null;
     let warehouseEnv: THREE.Texture | null = null;
     let studioEnv: THREE.Texture | null = null;
     let dawnEnv: THREE.Texture | null = null;
@@ -231,6 +234,7 @@ export class AssetVault {
         citadelIsland,
         citadelLivingProps,
         citadelSubmergedHand,
+        citadelVinylUnderworld,
         warehouseEnv,
         studioEnv,
         dawnEnv,
@@ -265,6 +269,7 @@ export class AssetVault {
         loadGlb('/assets/models/citadel_island.glb'),
         loadGlb('/assets/models/citadel_living_props.glb'),
         loadGlb('/assets/models/citadel_submerged_hand.glb'),
+        loadGlb('/assets/models/citadel_vinyl_underworld.glb'),
         loadEnv('/assets/hdr/empty_warehouse_01_1k.hdr', '/assets/hdr/empty_warehouse_01_2k.hdr'),
         loadEnv('/assets/hdr/brown_photostudio_02_1k.hdr', '/assets/hdr/brown_photostudio_02_2k.hdr'),
         loadEnv('/assets/hdr/kiara_1_dawn_1k.hdr', '/assets/hdr/kiara_1_dawn_2k.hdr'),
@@ -295,6 +300,7 @@ export class AssetVault {
     this.models.citadelIsland = citadelIsland;
     this.models.citadelLivingProps = citadelLivingProps;
     this.models.citadelSubmergedHand = citadelSubmergedHand;
+    this.models.citadelVinylUnderworld = citadelVinylUnderworld;
 
     this.loadProgress = 100;
     this.ready = true;

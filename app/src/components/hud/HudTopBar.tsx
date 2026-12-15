@@ -1,7 +1,8 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowUpRight, Volume2, VolumeX } from 'lucide-react';
+import { ArrowUpRight, BriefcaseBusiness, Volume2, VolumeX } from 'lucide-react';
 import {
   Tooltip,
   TooltipContent,
@@ -20,6 +21,7 @@ export interface HudTopBarProps {
   audioEnabled: boolean;
   onToggleAudio: () => void | Promise<void>;
   onJumpToStage: (stageIndex: number, instant?: boolean) => void;
+  onOpenWorkAndResume?: () => void;
 }
 
 export function HudTopBar({
@@ -28,7 +30,19 @@ export function HudTopBar({
   audioEnabled,
   onToggleAudio,
   onJumpToStage,
+  onOpenWorkAndResume,
 }: HudTopBarProps) {
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : true
+  );
+
+  useEffect(() => {
+    const syncWidth = () => setIsDesktop(window.innerWidth >= 640);
+    syncWidth();
+    window.addEventListener('resize', syncWidth);
+    return () => window.removeEventListener('resize', syncWidth);
+  }, []);
+
   const activeStage = telemetry.stageIndex;
   const activeSkyMode = skyMode ?? telemetry.skyMode;
   const isDaylight = activeStage >= 4 && activeSkyMode !== 'twilight';
@@ -37,12 +51,20 @@ export function HudTopBar({
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('debug') === '1';
 
+  const handleOpenWork = () => {
+    if (onOpenWorkAndResume) {
+      onOpenWorkAndResume();
+      return;
+    }
+    window.__SIGNAL_ZERO__?.openWorkAndResume?.();
+  };
+
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:gap-4 sm:px-6 sm:pt-5">
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-start justify-between gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:items-center sm:gap-4 sm:px-6 sm:pt-5">
       <div
         aria-hidden="true"
         className={cn(
-          'pointer-events-none fixed top-0 left-0 -z-10 transition-all duration-300',
+          'pointer-events-none fixed top-0 left-0 -z-10 transition-[width,height,opacity] duration-300 ease-[var(--ease-out)]',
           isDaylight
             ? 'h-64 w-[24rem] sm:h-80 sm:w-[620px]'
             : 'h-44 w-80 sm:h-52 sm:w-[440px]'
@@ -54,34 +76,55 @@ export function HudTopBar({
         }}
       />
 
-      {/* Top-Left Frameless Wordmark */}
-      <button
-        type="button"
-        onClick={() => onJumpToStage(0)}
-        aria-label="Rudraksh Kapoor, jump to Act I"
-        className="pointer-events-auto group flex shrink-0 flex-col items-start text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1FB885]"
-      >
-        <span
-          className={cn(
-            'font-display text-[15px] sm:text-lg font-semibold leading-none text-[#F3EFE6] whitespace-nowrap transition-colors duration-150 group-hover:text-[#1FB885]',
-            isDaylight ? 'signal-text-shadow-daylight' : 'signal-text-shadow'
-          )}
+      {/* Top-Left Frameless Wordmark (+ Compact Mobile Work & Resume pill below wordmark) */}
+      <div className="flex shrink-0 flex-col items-start">
+        <button
+          type="button"
+          onClick={() => onJumpToStage(0)}
+          aria-label="Rudraksh Kapoor, jump to Act I"
+          className="pointer-events-auto group flex shrink-0 flex-col items-start text-left transition-transform duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1FB885]"
         >
-          Rudraksh Kapoor
-        </span>
-        <span
-          className={cn(
-            'hidden sm:block mt-1 font-mono text-[11px] tracking-[0.04em] whitespace-nowrap',
-            isDaylight
-              ? 'text-[#F3EFE6]/95 signal-sub-shadow-daylight'
-              : 'text-[#DCE6DF]/88 signal-sub-shadow'
-          )}
-        >
-          Software &amp; 3D Systems · Ambala, IN
-        </span>
-      </button>
+          <span
+            className={cn(
+              'font-display text-[15px] sm:text-lg font-semibold leading-none text-[#F3EFE6] whitespace-nowrap transition-colors duration-150 group-hover:text-[#1FB885]',
+              isDaylight ? 'signal-text-shadow-daylight' : 'signal-text-shadow'
+            )}
+          >
+            Rudraksh Kapoor
+          </span>
+          <span
+            className={cn(
+              'hidden md:block mt-1 font-mono text-[11px] tracking-[0.04em] whitespace-nowrap',
+              isDaylight
+                ? 'text-[#F3EFE6]/95 signal-sub-shadow-daylight'
+                : 'text-[#DCE6DF]/88 signal-sub-shadow'
+            )}
+          >
+            Software &amp; 3D Systems · Ambala, IN
+          </span>
+        </button>
 
-      {/* Top-Right Slim Glass Pill: Skip to Citadel, Audio Toggle & Stage Scrubber */}
+        {/* Mobile Recruiter Express Pill: strictly under wordmark (ends ~57px, clears 76px StageTitleOverlay) */}
+        {!isDesktop && (
+          <button
+            type="button"
+            data-work-resume-btn="true"
+            onClick={handleOpenWork}
+            aria-label="Open Work History and ATS Resume"
+            className={cn(
+              'pointer-events-auto mt-1.5 inline-flex h-6 items-center gap-1 rounded-full border px-2.5 font-mono text-[10.5px] whitespace-nowrap backdrop-blur-xl transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-[#1FB885]',
+              isDaylight
+                ? 'border-[#1FB885]/50 bg-[#06100d]/88 text-[#F3EFE6] shadow-[0_6px_18px_rgba(4,12,10,0.42)]'
+                : 'border-[#1FB885]/40 bg-[#07110e]/80 text-[#F3EFE6] shadow-[0_4px_14px_rgba(0,0,0,0.28)]'
+            )}
+          >
+            <BriefcaseBusiness className="h-3 w-3 shrink-0 text-[#1FB885]" />
+            <span>Work &amp; Resume</span>
+          </button>
+        )}
+      </div>
+
+      {/* Top-Right Slim Glass Pill: Work & Resume, Citadel, Audio Toggle & Stage Scrubber */}
       <div
         className={cn(
           'pointer-events-auto flex items-center gap-1 rounded-full border px-1.5 py-1 backdrop-blur-xl sm:gap-2 sm:px-2',
@@ -90,18 +133,31 @@ export function HudTopBar({
             : 'border-[#F3EFE6]/14 bg-[#07110e]/76 shadow-[0_8px_24px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(243,239,230,0.14)]'
         )}
       >
-        {activeStage < 4 && (
+        {isDesktop && (
           <>
             <button
               type="button"
-              onClick={() => onJumpToStage(4)}
-              aria-label="Skip directly to Workshop Island Citadel"
-              className="hidden sm:inline-flex h-7 items-center gap-1 rounded-full border border-[#1FB885]/35 bg-[#1FB885]/12 px-2.5 font-mono text-[11px] text-[#F3EFE6] transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] hover:border-[#1FB885]/65 hover:bg-[#1FB885]/22 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-[#1FB885]"
+              data-work-resume-btn="true"
+              onClick={handleOpenWork}
+              aria-label="Open Work History and ATS Resume"
+              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[#F3EFE6]/20 bg-[#F3EFE6]/[0.07] px-2.5 font-mono text-[11px] whitespace-nowrap text-[#F3EFE6] transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] hover:border-[#1FB885]/60 hover:bg-[#1FB885]/16 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-[#1FB885]"
             >
-              <span>Citadel</span>
-              <ArrowUpRight className="h-3 w-3 text-[#1FB885]" />
+              <BriefcaseBusiness className="h-3 w-3 text-[#1FB885]" />
+              <span>Work &amp; Resume</span>
             </button>
-            <span aria-hidden="true" className="hidden sm:block h-3.5 w-px bg-[#F3EFE6]/14" />
+
+            {activeStage < 4 && (
+              <button
+                type="button"
+                onClick={() => onJumpToStage(4)}
+                aria-label="Skip directly to Workshop Island Citadel"
+                className="inline-flex h-7 items-center gap-1 rounded-full border border-[#1FB885]/35 bg-[#1FB885]/12 px-2.5 font-mono text-[11px] whitespace-nowrap text-[#F3EFE6] transition-[transform,background-color,border-color] duration-150 ease-[var(--ease-out)] hover:border-[#1FB885]/65 hover:bg-[#1FB885]/22 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-[#1FB885]"
+              >
+                <span>Citadel</span>
+                <ArrowUpRight className="h-3 w-3 text-[#1FB885]" />
+              </button>
+            )}
+            <span aria-hidden="true" className="h-3.5 w-px bg-[#F3EFE6]/14" />
           </>
         )}
 
@@ -168,7 +224,7 @@ export function HudTopBar({
                     aria-label={`Jump to ${stage.label}`}
                     aria-current={isActive ? 'step' : undefined}
                     className={cn(
-                      'relative flex h-7 min-w-[26px] items-center justify-center rounded-full px-1 font-mono text-xs tabular-nums transition-[transform,color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] sm:min-w-7 sm:px-2 focus-visible:outline-2 focus-visible:outline-[#1FB885]',
+                      'relative flex h-7 min-w-[23px] items-center justify-center rounded-full px-0.5 font-mono text-[11px] sm:text-xs tabular-nums transition-[transform,color] duration-150 ease-[var(--ease-out)] active:scale-[0.94] sm:min-w-7 sm:px-2 focus-visible:outline-2 focus-visible:outline-[#1FB885]',
                       isActive
                         ? 'text-[#1FB885] font-medium'
                         : 'text-[#9EB3A8] hover:text-[#F3EFE6]'
